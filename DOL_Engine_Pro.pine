@@ -108,6 +108,8 @@ iUseCal  = input.bool(true, "High-Impact News Calendar (FOMC · CPI · NFP)", gr
 iNewsPre  = input.int(30, "Minutes Before News", minval = 0, maxval = 240, group = grpSF)
 iNewsPost = input.int(30, "Minutes After News", minval = 0, maxval = 240, group = grpSF)
 iUseClose = input.bool(true, "Block Signals at Daily Close (16:50-18:05 NY)", group = grpSF)
+iUseClaims = input.bool(true, "Weekly Jobless Claims (Thu 08:30 NY) as News", group = grpSF,
+     tooltip = "Secondary US release every Thursday 08:30 NY: blocks signals and new DOLs 08:25-08:45.")
 iUsePD   = input.bool(true, "Premium / Discount Filter", group = grpSF,
      tooltip = "SELL only if the sweep happened in premium (above the 2-day range midpoint), BUY only in discount.")
 iSmtSym  = input.symbol("", "Silver SMT Symbol (blank = auto)", group = grpSF,
@@ -667,6 +669,26 @@ var int lnB = f_sB(iLon)
 var int nyA = f_sA(iNy)
 var int nyB = f_sB(iNy)
 [asH, asHt, asL, asLt, inAsia] = f_session(f_inM(asA, asB))
+// raw Asian range of the trading day and which side London / NY has taken
+var float asRH = na
+var float asRL = na
+var bool  asHS = false
+var bool  asLS = false
+if inAsia and not inAsia[1]
+    asRH := high
+    asRL := low
+    asHS := false
+    asLS := false
+else if inAsia
+    asRH := math.max(asRH, high)
+    asRL := math.min(asRL, low)
+else if not na(asRH)
+    if high > asRH
+        asHS := true
+    if low < asRL
+        asLS := true
+// +1 = the Asian low was taken first (Judas down → real move up) · −1 = the Asian high was taken first
+judas = inAsia or na(asRH) ? 0.0 : asLS and not asHS ? 1.0 : asHS and not asLS ? -1.0 : 0.0
 [lnH, lnHt, lnL, lnLt, inLon]  = f_session(f_inM(lnA, lnB))
 [nyH, nyHt, nyL, nyLt, inNy]   = f_session(f_inM(nyA, nyB))
 
@@ -683,6 +705,29 @@ var int   mopT = na
 if newNyDay
     mop  := open
     mopT := time
+
+var bool oexDay  = false
+var bool mEndDay = false
+if newNyDay
+    int y     = year(time, iTz)
+    int mo    = month(time, iTz)
+    int d     = dayofmonth(time, iTz)
+    int lastD = dayofmonth(timestamp(iTz, mo == 12 ? y + 1 : y, mo == 12 ? 1 : mo + 1, 1, 12, 0) - 86400000, iTz)
+    int bd    = 0
+    int expD  = -1
+    int rankD = -1
+    for k = lastD to 1
+        int wd = dayofweek(timestamp(iTz, y, mo, k, 12, 0), iTz)
+        if wd != dayofweek.saturday and wd != dayofweek.sunday
+            if k == d
+                rankD := bd
+            if bd == 4 and expD < 0
+                expD := k
+            bd += 1
+        if bd > 4 and k < d
+            break
+    oexDay  := expD > 0 and (d == expD or d == expD - 1)
+    mEndDay := rankD >= 0 and rankD <= 1
 
 // SMT divergence vs correlated symbol
 smtOn = iUseSilver and iSmtMode != "Off"
@@ -825,7 +870,8 @@ inClose = iUseClose and f_inM(1010, 1085)          // 16:50-18:05 NY
 
 // LBMA Gold Price auctions 10:30 and 15:00 London (±5 min)
 ldMin = hour(time, "Europe/London") * 60 + minute(time, "Europe/London")
-inFix = (ldMin >= 625 and ldMin < 635) or (ldMin >= 895 and ldMin < 905)
+inFix   = (ldMin >= 625 and ldMin < 635) or (ldMin >= 895 and ldMin < 905)
+nearFix = (ldMin >= 615 and ldMin < 660) or (ldMin >= 885 and ldMin < 930)
 
 // high-impact news calendar (official Fed / BLS / BEA dates, New York time)
 var array<int>    evT = array.new<int>()
@@ -899,6 +945,8 @@ if evI < evT.size()
     evMins := (evT.get(evI) - time) / 60000.0
     evName := evN.get(evI)
 calNear = iUseCal and not na(evMins) and evMins <= iNewsPre and evMins >= -iNewsPost
+claimsNear = iUseClaims and dayofweek(time, iTz) == dayofweek.thursday and nyMin >= 505 and nyMin < 525
+newsNow = calNear or claimsNear
 
 // intraday volatility seasonality: EWMA of the squared 1-bar change per NY hour
 var array<float> hVar = array.new<float>(24, na)
@@ -1056,6 +1104,8 @@ type Cand
     float  yA     = 0.0      // US10Y-implied gold direction aligned with the target
     float  smtA   = 0.0      // recent SMT (silver / inverse DXY) aligned with the target
     float  hrA    = 0.0      // typical drift of this NY hour aligned with the target
+    float  fixA   = 0.0      // near an LBMA auction: + for a downside target (historical fix bias, disputed)
+    float  asA    = 0.0      // Asian-range Judas side aligned with the target
 
 f_edge(Cand c) =>
     c.zone and iTouchCE ? (c.top + c.btm) / 2.0 : c.dir == 1 ? c.btm : c.top
@@ -1274,10 +1324,11 @@ f_kB(float conv) =>
 //           FVG volume · OB quality · volume-profile path · volume at target ·
 //           order-flow divergence · midnight-open position · 1H EMA trend · news nearby ·
 //           MSS-weighted sweep · BBR · order-flow events · premium/discount · VP dominance · liquidity beyond ·
-//           DXY · US10Y · SMT (silver / inverse DXY) · hourly drift · LBMA auction
-NF = 30
-var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+//           DXY · US10Y · SMT (silver / inverse DXY) · hourly drift · LBMA fix bias ·
+//           Asian-range Judas side · COMEX options expiry · month end
+NF = 33
+var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 var int aiN = 0        // resolved samples the AI has learned from
 f_sig(float z) =>
     1.0 / (1.0 + math.exp(-math.max(-30.0, math.min(30.0, z))))
@@ -1286,16 +1337,17 @@ f_logit(float p) =>
     math.log(q / (1.0 - q))
 f_feats(Cand c) =>
     array.from(1.0, c.lp, c.conv / 100.0 - 0.7, c.confs / 9.0 - 0.5, c.dist / iMaxATR, c.adrR, c.erA, c.zone ? 0.0 : 1.0, inKZ ? 1.0 : 0.0, c.tier / 4.0, c.opp,
-         math.min(c.rv, 3.0) / 3.0, c.obq, math.min(c.pathV, 3.0) / 3.0, math.min(c.lvlV, 3.0) / 3.0, c.fdiv, c.moA, c.emaA, calNear ? 1.0 : 0.0,
-         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, inFix ? 1.0 : 0.0)
+         math.min(c.rv, 3.0) / 3.0, c.obq, math.min(c.pathV, 3.0) / 3.0, math.min(c.lvlV, 3.0) / 3.0, c.fdiv, c.moA, c.emaA, newsNow ? 1.0 : 0.0,
+         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, c.fixA, c.asA, oexDay ? 1.0 : 0.0, mEndDay ? 1.0 : 0.0)
 // same features as f_feats, without allocating an array per candidate
 f_predC(Cand c) =>
     float z = W.get(0) + W.get(1) * c.lp + W.get(2) * (c.conv / 100.0 - 0.7) + W.get(3) * (c.confs / 9.0 - 0.5) + W.get(4) * (c.dist / iMaxATR) +
          W.get(5) * c.adrR + W.get(6) * c.erA + W.get(7) * (c.zone ? 0.0 : 1.0) + W.get(8) * (inKZ ? 1.0 : 0.0) + W.get(9) * (c.tier / 4.0) +
          W.get(10) * c.opp + W.get(11) * (math.min(c.rv, 3.0) / 3.0) + W.get(12) * c.obq + W.get(13) * (math.min(c.pathV, 3.0) / 3.0) +
-         W.get(14) * (math.min(c.lvlV, 3.0) / 3.0) + W.get(15) * c.fdiv + W.get(16) * c.moA + W.get(17) * c.emaA + W.get(18) * (calNear ? 1.0 : 0.0) +
+         W.get(14) * (math.min(c.lvlV, 3.0) / 3.0) + W.get(15) * c.fdiv + W.get(16) * c.moA + W.get(17) * c.emaA + W.get(18) * (newsNow ? 1.0 : 0.0) +
          W.get(19) * c.swE + W.get(20) * c.bbrA + W.get(21) * c.evB + W.get(22) * c.pdA + W.get(23) * c.domA + W.get(24) * c.bey +
-         W.get(25) * c.dxyA + W.get(26) * c.yA + W.get(27) * c.smtA + W.get(28) * c.hrA + W.get(29) * (inFix ? 1.0 : 0.0)
+         W.get(25) * c.dxyA + W.get(26) * c.yA + W.get(27) * c.smtA + W.get(28) * c.hrA + W.get(29) * c.fixA +
+         W.get(30) * c.asA + W.get(31) * (oexDay ? 1.0 : 0.0) + W.get(32) * (mEndDay ? 1.0 : 0.0)
     f_sig(z)
 // measured hit rate for Confirmation ≥ level bucket b
 f_kRate(int b) =>
@@ -1367,6 +1419,8 @@ if nC > 0
             int   hr1 = int(nyMin / 60)
             float hv1 = hVar.get(hr1)
             c.hrA  := na(hv1) or hv1 <= 0 ? 0.0 : math.max(-1.0, math.min(1.0, hMu.get(hr1) / math.sqrt(hv1) * 5.0)) * c.dir
+            c.fixA := nearFix ? -c.dir : 0.0
+            c.asA  := judas * c.dir
             int cf = 0
             cf += biasA == c.dir ? 1 : 0
             cf += biasB == c.dir ? 1 : 0
@@ -1425,7 +1479,7 @@ if iThrMode == "Auto (learned)" and n70 >= iMinSamples
 // quality gate (slack > 0 = looser rule used to KEEP an already active DOL)
 f_gate(Cand c, float slack) =>
     c.conv > 0 and c.conv >= effMinConv - slack and c.cpot >= iMinPoT - slack and c.confs >= iMinConfs - (slack > 0 ? 1 : 0) and
-         (not iUseADR or c.adrR >= (slack > 0 ? -0.1 : 0.0)) and (slack > 0 or c.dist >= iMinDist) and (slack > 0 or not calNear)
+         (not iUseADR or c.adrR >= (slack > 0 ? -0.1 : 0.0)) and (slack > 0 or c.dist >= iMinDist) and (slack > 0 or not newsNow)
 
 var string primKey  = ""
 var float  primLvl  = na
@@ -1711,7 +1765,7 @@ if iShowSig and barstate.isconfirmed and inLearn
         bool mssOk  = na(armMss) ? true : armDir == -1 ? close < armMss : close > armMss
         bool modeOk = iSigMode == "Rejection" ? true : iSigMode == "Rejection + Displacement" ? dispOk : mssOk
         bool kzOk   = not iUseKZ or inKZ
-        bool newsOk = (not iUseNews or not inNews) and not calNear and not inClose
+        bool newsOk = (not iUseNews or not inNews) and not newsNow and not inClose
         bool pdOk   = not iUsePD or armPD
         bool smtOk  = iSmtMode != "Required" or armSmt
         bool dxyOk  = not iDxyBlock or not dxOk or dxyScore * armDir > -0.5
@@ -1809,6 +1863,7 @@ f_tip(Cand c) =>
     t += "\n" + f_ck(biasC == c.dir ? 1 : biasC == 0 ? 0 : -1) + " 4H  " + f_ck(biasA == c.dir ? 1 : biasA == 0 ? 0 : -1) + " 1H  " + f_ck(biasB == c.dir ? 1 : biasB == 0 ? 0 : -1) + " 15m  " + f_ck(c.emaA) + " EMA 1H"
     t += "\n" + f_ck(c.swE) + " Sweep+MSS  " + f_ck(c.evB) + " OF events  " + f_ck(c.fdiv) + " CVD div  " + f_ck(c.bbrA) + " BBR"
     t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
+    t += "\n" + f_ck(c.asA) + " Asia Judas  " + f_ck(c.fixA) + " LBMA fix  " + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
     t += "\n" + f_ck(c.dxyA) + " DXY (ρ " + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
     t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")
@@ -1955,7 +2010,8 @@ if barstate.islast
         if iUseCal and not na(evMins) and evMins <= 180 and evMins >= -iNewsPost
             f_hud(6, "📰 " + evName, evMins >= 0 ? "in " + str.tostring(evMins, "#") + " min" : "live · wait", cBear, cBear, cRow)
         else
-            f_hud(6, "Session " + sesName, (sDir == 1 ? "▲ UP" : "▼ DOWN") + "  → " + sTgt, cMute, sDir == 1 ? cAcc : cBear, cBg)
+            string asTxt = inAsia or na(asRH) ? "" : asHS and not asLS ? "  AsiaH✓" : asLS and not asHS ? "  AsiaL✓" : asHS and asLS ? "  Asia✓✓" : ""
+            f_hud(6, "Session " + sesName, (sDir == 1 ? "▲ UP" : "▼ DOWN") + "  → " + sTgt + asTxt, cMute, sDir == 1 ? cAcc : cBear, cBg)
         f_hud(7, "Order Flow", (flowPct >= 50 ? "BUY " : "SELL ") + str.tostring(flowPct >= 50 ? flowPct : 100 - flowPct, "#") + "%",
              cMute, flowPct >= 55 ? cAcc : flowPct <= 45 ? cBear : cMute, cBg)
         int  tfDir = primI >= 0 ? cs.get(primI).dir : 0
