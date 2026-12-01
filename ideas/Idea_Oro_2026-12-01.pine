@@ -1,0 +1,104 @@
+//@version=6
+indicator("Idea Oro 1-dic-2026 · Venta", shorttitle = "Idea Oro 1-dic", overlay = true, max_lines_count = 20, max_labels_count = 20, max_boxes_count = 10)
+
+// Idea de trade del 1 dic 2026, 12:15 NY (XAUUSD). Educativo, no es asesoría financiera.
+// Dibuja zonas, entrada, SL y TPs, y marca el estado del trade en la etiqueta de la venta.
+
+grpN   = "Trade"
+pEntry = input.float(3628.0, "Venta límite", group = grpN)
+pSL    = input.float(3658.0, "Stop loss", group = grpN)
+pTP1   = input.float(3587.5, "TP1", group = grpN)
+pTP2   = input.float(3557.0, "TP2 (DOL)", group = grpN)
+
+grpZ = "Zonas"
+fvgT = input.float(3634.0, "SFVG 15m arriba", group = grpZ)
+fvgB = input.float(3622.0, "SFVG 15m abajo", group = grpZ)
+obT  = input.float(3653.9, "BeOB arriba", group = grpZ)
+obB  = input.float(3633.5, "BeOB abajo", group = grpZ)
+eqT  = input.float(3557.0, "EQL arriba", group = grpZ)
+eqB  = input.float(3546.0, "EQL abajo", group = grpZ)
+pPDL = input.float(3608.0, "PDL (ya barrido)", group = grpZ)
+pBSL = input.float(3677.0, "Máximo de hoy (BSL)", group = grpZ)
+
+grpT     = "Tiempo"
+tZone    = input.time(timestamp("2026-12-01T09:45:00-05:00"), "Inicio de las zonas", group = grpT)
+tIdea    = input.time(timestamp("2026-12-01T12:15:00-05:00"), "Hora de la idea", group = grpT)
+iShowRef = input.bool(true, "Mostrar PDL y máximo de hoy", group = grpT)
+
+cOr  = color.rgb(240, 168, 48)
+cRed = color.rgb(239, 83, 80)
+cOB  = color.rgb(205, 120, 100)
+cGry = color.rgb(140, 140, 140)
+cNo  = color.new(color.black, 100)
+
+tk     = str.upper(syminfo.ticker)
+isGold = str.contains(tk, "XAU") or str.contains(tk, "GOLD")
+
+// ── estado del trade desde la hora de la idea ──
+// 0 esperando · 1 activa · 2 TP1 (SL a entrada) · 3 SL · 4 TP2 · 5 se fue sin entrar · 6 cerrada en BE
+var int st = 0
+if time >= tIdea
+    if st == 0
+        if high >= pEntry
+            st := high >= pSL ? 3 : 1
+        else if low <= pTP1
+            st := 5
+    else if st == 1
+        if high >= pSL
+            st := 3
+        else if low <= pTP1
+            st := low <= pTP2 ? 4 : 2
+    else if st == 2
+        if low <= pTP2
+            st := 4
+        else if high >= pEntry
+            st := 6
+
+stTxt = st == 0 ? "esperando" : st == 1 ? "ACTIVA" : st == 2 ? "TP1 ✓ · SL a entrada" : st == 3 ? "SL ✗" : st == 4 ? "TP2 ✓" : st == 5 ? "se fue sin entrar · cancelada" : "cerrada en BE"
+
+rr1 = (pEntry - pTP1) / (pSL - pEntry)
+rr2 = (pEntry - pTP2) / (pSL - pEntry)
+
+// ── dibujo (se rehace en la última vela) ──
+var array<line>  aL = array.new<line>()
+var array<label> aT = array.new<label>()
+var array<box>   aB = array.new<box>()
+
+f_lvl(float p, color c, string sty, int w, string txt, string tip, int tL, int tR) =>
+    aL.push(line.new(tL, p, tR, p, xloc = xloc.bar_time, color = c, style = sty, width = w))
+    aT.push(label.new(tR, p, txt, xloc = xloc.bar_time, style = label.style_label_left, color = cNo, textcolor = c, size = size.small, tooltip = tip))
+
+f_zone(float top, float bot, color c, string txt, int tL, int tR) =>
+    aB.push(box.new(tL, top, tR, bot, xloc = xloc.bar_time, border_color = color.new(c, 60), bgcolor = color.new(c, 88), text = txt, text_size = size.small, text_color = color.new(c, 20), text_halign = text.align_right, text_valign = text.align_center))
+
+if barstate.islast
+    for l in aL
+        l.delete()
+    for t in aT
+        t.delete()
+    for b in aB
+        b.delete()
+    aL.clear()
+    aT.clear()
+    aB.clear()
+    tR = time + 6 * timeframe.in_seconds() * 1000
+    if isGold
+        f_zone(obT, obB, cOB, "BeOB 9:45", tZone, tR)
+        f_zone(fvgT, fvgB, cOr, "SFVG 15m", tZone, tR)
+        f_zone(eqT, eqB, cOr, "EQL · DOL", tZone, tR)
+        if iShowRef
+            f_lvl(pBSL, cGry, line.style_dotted, 1, "Máx. hoy " + str.tostring(pBSL) + " (BSL)", "Liquidez de compras ya barrida en la madrugada.", tZone, tR)
+            f_lvl(pPDL, cGry, line.style_dotted, 1, "PDL " + str.tostring(pPDL) + " (barrido)", "Mínimo de ayer, perforado tras el desplazamiento de las 10:00.", tZone, tR)
+        f_lvl(pSL, cRed, line.style_dashed, 2, "SL " + str.tostring(pSL), "Encima del BeOB y de la barrida.", tIdea, tR)
+        f_lvl(pEntry, cOr, line.style_solid, 2, "VENTA " + str.tostring(pEntry) + " · " + stTxt, "Venta límite en el CE del FVG 15m. No perseguir el precio. Invalida: cierre 15m > 3654. Educativo, no es asesoría.", tIdea, tR)
+        f_lvl(pTP1, cOr, line.style_dotted, 1, "TP1 " + str.tostring(pTP1) + " · RR " + str.tostring(rr1, "#.#"), "Mínimo de hoy (SSL).", tIdea, tR)
+        f_lvl(pTP2, cOr, line.style_solid, 2, "TP2 " + str.tostring(pTP2) + " · DOL · RR " + str.tostring(rr2, "#.#"), "Mínimos iguales 3546–3557: el imán de liquidez.", tIdea, tR)
+    else
+        aT.push(label.new(bar_index, high, "Idea para XAUUSD", style = label.style_label_down, color = cNo, textcolor = cGry, size = size.small))
+
+plot(st, "Estado (0 esperando · 1 activa · 2 TP1 · 3 SL · 4 TP2 · 5 cancelada · 6 BE)", display = display.data_window, editable = false)
+
+alertcondition(isGold and high >= pEntry and high[1] < pEntry, "1 · Llega a la venta", "XAUUSD llegó a la zona de venta de la idea del 1-dic.")
+alertcondition(isGold and high >= pSL and high[1] < pSL, "2 · Toca el SL", "XAUUSD tocó el stop de la idea del 1-dic.")
+alertcondition(isGold and low <= pTP1 and low[1] > pTP1, "3 · Toca TP1", "XAUUSD llegó al TP1 de la idea del 1-dic.")
+alertcondition(isGold and low <= pTP2 and low[1] > pTP2, "4 · Toca TP2", "XAUUSD llegó al TP2 (DOL) de la idea del 1-dic.")
