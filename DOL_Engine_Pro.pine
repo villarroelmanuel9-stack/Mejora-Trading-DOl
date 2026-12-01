@@ -375,6 +375,82 @@ f_engine(int len, float eqTol, float fvgMin) =>
                 oQ.remove(i)
                 oB.remove(i)
 
+    // trendline liquidity: 3 aligned higher lows (stops below a rising line) / lower highs (stops above a falling line)
+    var float lP1 = na
+    var float lP2 = na
+    var float lP3 = na
+    var int   lB1 = na
+    var int   lB2 = na
+    var int   lB3 = na
+    var int   lT1 = na
+    var int   lT2 = na
+    var int   lT3 = na
+    var float hP1 = na
+    var float hP2 = na
+    var float hP3 = na
+    var int   hB1 = na
+    var int   hB2 = na
+    var int   hB3 = na
+    var int   hT1 = na
+    var int   hT2 = na
+    var int   hT3 = na
+    var bool  tlDOn = false
+    var float tlDS  = na
+    var float tlDP  = na
+    var int   tlDB  = na
+    var int   tlDTm = na
+    var bool  tlUOn = false
+    var float tlUS  = na
+    var float tlUP  = na
+    var int   tlUB  = na
+    var int   tlUTm = na
+    if not na(pl)
+        lP1 := lP2
+        lP2 := lP3
+        lP3 := pl
+        lB1 := lB2
+        lB2 := lB3
+        lB3 := bar_index - len
+        lT1 := lT2
+        lT2 := lT3
+        lT3 := time[len]
+        if not na(lP1) and lP1 < lP2 and lP2 < lP3 and lB2 > lB1 and lB3 > lB2
+            float s12 = (lP2 - lP1) / (lB2 - lB1)
+            float s23 = (lP3 - lP2) / (lB3 - lB2)
+            if math.abs(s23 - s12) <= 0.5 * math.max(s12, s23)
+                tlDOn := true
+                tlDS  := (lP3 - lP1) / (lB3 - lB1)
+                tlDP  := lP3
+                tlDB  := lB3
+                tlDTm := lT1
+    if not na(ph)
+        hP1 := hP2
+        hP2 := hP3
+        hP3 := ph
+        hB1 := hB2
+        hB2 := hB3
+        hB3 := bar_index - len
+        hT1 := hT2
+        hT2 := hT3
+        hT3 := time[len]
+        if not na(hP1) and hP1 > hP2 and hP2 > hP3 and hB2 > hB1 and hB3 > hB2
+            float s12 = (hP1 - hP2) / (hB2 - hB1)
+            float s23 = (hP2 - hP3) / (hB3 - hB2)
+            if math.abs(s23 - s12) <= 0.5 * math.max(s12, s23)
+                tlUOn := true
+                tlUS  := (hP3 - hP1) / (hB3 - hB1)
+                tlUP  := hP3
+                tlUB  := hB3
+                tlUTm := hT1
+    float tlD = tlDOn ? tlDP + tlDS * (bar_index - tlDB) : na
+    float tlU = tlUOn ? tlUP + tlUS * (bar_index - tlUB) : na
+    if tlDOn and close < tlD                            // trendline liquidity taken
+        tlDOn := false
+        tlD   := na
+    if tlUOn and close > tlU
+        tlUOn := false
+        tlU   := na
+
     // structure bias (candle body close through the last swing) + the order block that caused it
     if not na(sh) and close > sh
         bias := 1
@@ -546,7 +622,7 @@ f_engine(int len, float eqTol, float fvgMin) =>
             if kDBr == 1 and fD.get(i) == 1 and fBtm.get(i) < kDT and fTop.get(i) > kDB
                 kDU := 1
     int emaT = e50 > e200 ? 1 : -1
-    [bP[1], bT[1], bE[1], qhP[1], qhT[1], qhE[1], sP[1], sT[1], sE[1], qlP[1], qlT[1], qlE[1], uTop[1], uBtm[1], uT[1], dTop[1], dBtm[1], dT[1], bias[1], a[1], uRV[1], dRV[1], kUT[1], kUB[1], kUTm[1], kUQ[1], kUBr[1], kDT[1], kDB[1], kDTm[1], kDQ[1], kDBr[1], emaT[1], kUU[1], kDU[1]]
+    [bP[1], bT[1], bE[1], qhP[1], qhT[1], qhE[1], sP[1], sT[1], sE[1], qlP[1], qlT[1], qlE[1], uTop[1], uBtm[1], uT[1], dTop[1], dBtm[1], dT[1], bias[1], a[1], uRV[1], dRV[1], kUT[1], kUB[1], kUTm[1], kUQ[1], kUBr[1], kDT[1], kDB[1], kDTm[1], kDQ[1], kDBr[1], emaT[1], kUU[1], kDU[1], tlD[1], tlDTm[1], tlU[1], tlUTm[1]]
 
 f_bias(int len) =>
     var int   t  = 0
@@ -646,8 +722,8 @@ f_gap(bool isNew) =>
     [gT, gB, gTm]
 
 // ──────────────────────────────────────────────────────────── DATA FEEDS ────
-[aBP, aBT, aBE, aQhP, aQhT, aQhE, aSP, aST, aSE, aQlP, aQlT, aQlE, aUTop, aUBtm, aUT, aDTop, aDBtm, aDT, rawBiasA, atrA, aURV, aDRV, aKUT, aKUB, aKUTm, aKUQ, aKUBr, aKDT, aKDB, aKDTm, aKDQ, aKDBr, aEmaT, aKUU, aKDU] = request.security(syminfo.tickerid, iTfA, f_engine(iLen, iEqTol, iFvgMin), lookahead = barmerge.lookahead_on)
-[bBP, bBT, bBE, bQhP, bQhT, bQhE, bSP, bST, bSE, bQlP, bQlT, bQlE, bUTop, bUBtm, bUT, bDTop, bDBtm, bDT, rawBiasB, atrB, bURV, bDRV, bKUT, bKUB, bKUTm, bKUQ, bKUBr, bKDT, bKDB, bKDTm, bKDQ, bKDBr, bEmaT, bKUU, bKDU] = request.security(syminfo.tickerid, iTfB, f_engine(iLen, iEqTol, iFvgMin), lookahead = barmerge.lookahead_on)
+[aBP, aBT, aBE, aQhP, aQhT, aQhE, aSP, aST, aSE, aQlP, aQlT, aQlE, aUTop, aUBtm, aUT, aDTop, aDBtm, aDT, rawBiasA, atrA, aURV, aDRV, aKUT, aKUB, aKUTm, aKUQ, aKUBr, aKDT, aKDB, aKDTm, aKDQ, aKDBr, aEmaT, aKUU, aKDU, aTlD, aTlDTm, aTlU, aTlUTm] = request.security(syminfo.tickerid, iTfA, f_engine(iLen, iEqTol, iFvgMin), lookahead = barmerge.lookahead_on)
+[bBP, bBT, bBE, bQhP, bQhT, bQhE, bSP, bST, bSE, bQlP, bQlT, bQlE, bUTop, bUBtm, bUT, bDTop, bDBtm, bDT, rawBiasB, atrB, bURV, bDRV, bKUT, bKUB, bKUTm, bKUQ, bKUBr, bKDT, bKDB, bKDTm, bKDQ, bKDBr, bEmaT, bKUU, bKDU, bTlD, bTlDTm, bTlU, bTlUTm] = request.security(syminfo.tickerid, iTfB, f_engine(iLen, iEqTol, iFvgMin), lookahead = barmerge.lookahead_on)
 biasA = nz(rawBiasA)
 biasB = nz(rawBiasB)
 biasC = nz(request.security(syminfo.tickerid, iTfC, f_bias(iLen), lookahead = barmerge.lookahead_on))
@@ -1030,6 +1106,9 @@ var float swW   = 1.0
 var int   swMss = 0            // 1 = waiting for MSS · 2 = confirmed · 3 = failed / expired
 var float swRef = na
 var float swInv = na
+var int   lastERL = -100000      // bar of the last external-liquidity sweep
+var int   lastIRL = -100000      // bar of the last tag of an internal zone (engine FVG / OB)
+var float swDepth = na           // learned stop-run depth beyond a swept level (in chart ATR)
 if barstate.isconfirmed and last_bar_index - bar_index <= 2500     // sweeps older than the learning window are not needed
     int   sg = 0
     float wv = 0.0
@@ -1058,6 +1137,9 @@ if barstate.isconfirmed and last_bar_index - bar_index <= 2500     // sweeps old
         sg := 1
         wv := 1.0
     if sg != 0
+        lastERL := bar_index
+        float wick = sg == -1 ? high - math.max(open, close) : math.min(open, close) - low
+        swDepth := na(swDepth) ? wick / atrC : swDepth + 0.1 * (wick / atrC - swDepth)
         swSig := sg
         swBar := bar_index
         swW   := wv
@@ -1072,6 +1154,16 @@ if barstate.isconfirmed and last_bar_index - bar_index <= 2500     // sweeps old
             swMss := 2
         else if failed or bar_index - swBar > 20
             swMss := 3
+
+// internal-range tag: price trades into the nearest engine FVG / OB zone
+tagIRL = (not na(aUBtm) and high >= aUBtm and low <= aUTop) or (not na(aDTop) and low <= aDTop and high >= aDBtm) or
+     (not na(bUBtm) and high >= bUBtm and low <= bUTop) or (not na(bDTop) and low <= bDTop and high >= bDBtm) or
+     (not na(aKUB) and high >= aKUB and low <= aKUT) or (not na(aKDT) and low <= aKDT and high >= aKDB)
+if barstate.isconfirmed and tagIRL
+    lastIRL := bar_index
+// ICT rotation: after taking external liquidity price seeks internal (FVG / OB) and vice versa
+//  +1 = last event was external (look for internal) · −1 = last event was internal (look for external)
+irlPhase = math.max(lastERL, lastIRL) < bar_index - 120 ? 0 : lastERL > lastIRL ? 1 : -1
 
 f_sweepEv(int d) =>
     float r = 0.0
@@ -1121,6 +1213,7 @@ type Cand
     float  hrA    = 0.0      // typical drift of this NY hour aligned with the target
     float  fixA   = 0.0      // near an LBMA auction: + for a downside target (historical fix bias, disputed)
     float  asA    = 0.0      // Asian-range Judas side aligned with the target
+    float  irlA   = 0.0      // ICT IRL↔ERL rotation: + when the target is the expected next kind of liquidity
 
 f_edge(Cand c) =>
     c.zone and iTouchCE ? (c.top + c.btm) / 2.0 : c.dir == 1 ? c.btm : c.top
@@ -1172,6 +1265,7 @@ f_take(Cand n, string name, string tf, float top, float btm, int t, int dir, int
     n.hrA    := 0.0
     n.fixA   := 0.0
     n.asA    := 0.0
+    n.irlA   := 0.0
     n
 
 // add with cross-timeframe arbitration (overlapping pools merge, higher tier wins)
@@ -1351,6 +1445,15 @@ if doScore
         f_add(cs, bKUBr == 1 ? (bKUU == 1 ? "BeUNI" : "BeBB") : "BeOB", tfBName, bKUT, bKUB, bKUTm, 1, 10.0 + 8.0 * nz(bKUQ) + (bKUU == 1 ? 6.0 : 0.0), true, tol, 0.0, bKUU == 1 ? 1.0 : nz(bKUQ))
     if runLoB > bKDT
         f_add(cs, bKDBr == 1 ? (bKDU == 1 ? "BuUNI" : "BuBB") : "BuOB", tfBName, bKDT, bKDB, bKDTm, 1, 10.0 + 8.0 * nz(bKDQ) + (bKDU == 1 ? 6.0 : 0.0), true, tol, 0.0, bKDU == 1 ? 1.0 : nz(bKDQ))
+    // trendline liquidity (engine A / B)
+    if runLoA > aTlD
+        f_add(cs, "TLQ", tfAName, aTlD, aTlD, aTlDTm, 2, 14.0, false, tol)
+    if runHiA < aTlU
+        f_add(cs, "TLQ", tfAName, aTlU, aTlU, aTlUTm, 2, 14.0, false, tol)
+    if runLoB > bTlD
+        f_add(cs, "TLQ", tfBName, bTlD, bTlD, bTlDTm, 1, 11.0, false, tol)
+    if runHiB < bTlU
+        f_add(cs, "TLQ", tfBName, bTlU, bTlU, bTlUTm, 1, 11.0, false, tol)
     // market opens
     f_add(cs, "ORH", "SES", orH, orH, orHt, 2, 15.0, false, tol)
     f_add(cs, "ORL", "SES", orL, orL, orLt, 2, 15.0, false, tol)
@@ -1387,10 +1490,10 @@ f_kB(float conv) =>
 //           order-flow divergence · midnight-open position · 1H EMA trend · news nearby ·
 //           MSS-weighted sweep · BBR · order-flow events · premium/discount · VP dominance · liquidity beyond ·
 //           DXY · US10Y · SMT (silver / inverse DXY) · hourly drift · LBMA fix bias ·
-//           Asian-range Judas side · COMEX options expiry · month end
-NF = 33
-var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+//           Asian-range Judas side · COMEX options expiry · month end · IRL↔ERL rotation
+NF = 34
+var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 var int aiN = 0        // resolved samples the AI has learned from
 f_sig(float z) =>
     1.0 / (1.0 + math.exp(-math.max(-30.0, math.min(30.0, z))))
@@ -1400,7 +1503,7 @@ f_logit(float p) =>
 f_feats(Cand c) =>
     array.from(1.0, c.lp, c.conv / 100.0 - 0.7, c.confs / 9.0 - 0.5, c.dist / iMaxATR, c.adrR, c.erA, c.zone ? 0.0 : 1.0, inKZ ? 1.0 : 0.0, c.tier / 4.0, c.opp,
          math.min(c.rv, 3.0) / 3.0, c.obq, math.min(c.pathV, 3.0) / 3.0, math.min(c.lvlV, 3.0) / 3.0, c.fdiv, c.moA, c.emaA, newsNow ? 1.0 : 0.0,
-         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, c.fixA, c.asA, oexDay ? 1.0 : 0.0, mEndDay ? 1.0 : 0.0)
+         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, c.fixA, c.asA, oexDay ? 1.0 : 0.0, mEndDay ? 1.0 : 0.0, c.irlA)
 // same features as f_feats, without allocating an array per candidate
 f_predC(Cand c) =>
     float z = W.get(0) + W.get(1) * c.lp + W.get(2) * (c.conv / 100.0 - 0.7) + W.get(3) * (c.confs / 9.0 - 0.5) + W.get(4) * (c.dist / iMaxATR) +
@@ -1409,7 +1512,7 @@ f_predC(Cand c) =>
          W.get(14) * (math.min(c.lvlV, 3.0) / 3.0) + W.get(15) * c.fdiv + W.get(16) * c.moA + W.get(17) * c.emaA + W.get(18) * (newsNow ? 1.0 : 0.0) +
          W.get(19) * c.swE + W.get(20) * c.bbrA + W.get(21) * c.evB + W.get(22) * c.pdA + W.get(23) * c.domA + W.get(24) * c.bey +
          W.get(25) * c.dxyA + W.get(26) * c.yA + W.get(27) * c.smtA + W.get(28) * c.hrA + W.get(29) * c.fixA +
-         W.get(30) * c.asA + W.get(31) * (oexDay ? 1.0 : 0.0) + W.get(32) * (mEndDay ? 1.0 : 0.0)
+         W.get(30) * c.asA + W.get(31) * (oexDay ? 1.0 : 0.0) + W.get(32) * (mEndDay ? 1.0 : 0.0) + W.get(33) * c.irlA
     f_sig(z)
 // measured hit rate for Confirmation ≥ level bucket b
 f_kRate(int b) =>
@@ -1487,6 +1590,7 @@ if nC > 0
             c.hrA  := na(hv1) or hv1 <= 0 ? 0.0 : math.max(-1.0, math.min(1.0, hMu.get(hr1) / math.sqrt(hv1) * 5.0)) * c.dir
             c.fixA := nearFix ? -c.dir : 0.0
             c.asA  := judas * c.dir
+            c.irlA := irlPhase == 0 ? 0.0 : (irlPhase == 1) == c.zone ? 1.0 : -0.5
             int cf = 0
             cf += biasA == c.dir ? 1 : 0
             cf += biasB == c.dir ? 1 : 0
@@ -1838,7 +1942,8 @@ if iShowSig and barstate.isconfirmed and inLearn
         bool fixOk  = not iUseFix or not inFix
         bool dolOk  = activeDir == armDir                       // active DOL agrees with the trade
         bool candle = armDir == -1 ? close < armLvl and close < open : close > armLvl and close > open
-        float slP   = armDir == -1 ? armExt + iSlBuf * atrRef : armExt - iSlBuf * atrRef
+        float slB   = math.max(iSlBuf * atrRef, 1.2 * nz(swDepth) * atrC)     // at least the usual stop-run depth
+        float slP   = armDir == -1 ? armExt + slB : armExt - slB
         float risk  = math.abs(close - slP)
         float rr    = risk > 0 and not na(activeLvl) ? math.abs(activeLvl - close) / risk : 0.0
         bool rrOk   = rr >= iMinRR
@@ -1929,7 +2034,7 @@ f_tip(Cand c) =>
     t += "\n" + f_ck(biasC == c.dir ? 1 : biasC == 0 ? 0 : -1) + " 4H  " + f_ck(biasA == c.dir ? 1 : biasA == 0 ? 0 : -1) + " 1H  " + f_ck(biasB == c.dir ? 1 : biasB == 0 ? 0 : -1) + " 15m  " + f_ck(c.emaA) + " EMA 1H"
     t += "\n" + f_ck(c.swE) + " Sweep+MSS  " + f_ck(c.evB) + " OF events  " + f_ck(c.fdiv) + " CVD div  " + f_ck(c.bbrA) + " BBR"
     t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
-    t += "\n" + f_ck(c.asA) + " Asia Judas  " + f_ck(c.fixA) + " LBMA fix  " + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
+    t += "\n" + f_ck(c.irlA) + (irlPhase == 1 ? " ERL→IRL  " : irlPhase == -1 ? " IRL→ERL  " : " IRL/ERL  ") + f_ck(c.asA) + " Asia Judas  " + f_ck(c.fixA) + " LBMA fix  " + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
     t += "\n" + f_ck(c.dxyA) + " DXY (ρ " + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
     t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")

@@ -46,6 +46,19 @@ En el panel, la fila **DXY** muestra `▼ ρ -0.62 → gold ▲`: hacia dónde v
 
 Fuentes: [Gold–dollar correlation, 10-year data](https://copi-tools.com/blog/gold-dollar-correlation/) · [Gold and currency markets, intraday multifractal study (PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC8566682/) · [Why gold and dollar rise together (2026)](https://fxnx.com/en/blog/why-gold-dollar-now-rise-together) · [Gold vs real yields 1997-2026](https://eco3min.fr/en/gold-vs-real-yields-tips-inverse-correlation-history/) · [Gold and real yields August 2026](https://piptheory.com/research/gold-rally-august-2026-real-yields-marginal-buyer) · [LBMA Gold Price (ICE)](https://www.theice.com/iba/lbma-gold-price) · [SMT divergence gold vs DXY](https://www.tradingview.com/chart/AUDUSD/KTnOEaeW-SMT-Divergent-Example-with-Gold-and-DXY/) · [XAUUSD $20 levels test](https://www.mql5.com/en/blogs/post/775454) · [BEA release schedule](https://www.bea.gov/news/schedule/next-year)
 
+### 💧 Zonas de liquidez (investigación + implementación)
+| Concepto | Qué es | En el indicador |
+|---|---|---|
+| **Liquidity pool** | Stops agrupados detrás de máximos/mínimos, EQH/EQL, extremos de sesión y números redondos | Ya existía: BSL/SSL, EQH/EQL, PDH/PWH/PMH, Asia/Londres/NY/OR, R20 |
+| **Trendline liquidity (TLQ)** | 3 mínimos ascendentes (o máximos descendentes) alineados: los stops quedan bajo (o sobre) la línea | **Nuevo:** detectada en 1H y 15m (pendientes parecidas, ±50%), proyectada en el tiempo y eliminada cuando un cierre la cruza. Es un objetivo `TLQ` |
+| **IRL ↔ ERL** (ICT) | El precio rota entre liquidez **interna** (FVG / OB) y **externa** (máximos/mínimos, stops) | **Nuevo:** registra el último toque de zona interna y la última barrida externa. Después de una barrida externa favorece objetivos internos, y al revés. Dato para la IA y tooltip `ERL→IRL` |
+| **Profundidad de la barrida** | Cuánto se pasa el precio de un nivel al barrerlo. Las fuentes dan cifras dispares ($1–$6 en oro) y recomiendan medirla con el ATR | **Nuevo:** el indicador **aprende** la mecha típica de las barridas en tu oro (EWMA en ATR), y el SL de las señales usa como mínimo 1.2× esa profundidad |
+| **Rollover** | El spread del oro se dispara alrededor de las 17:00 NY (21–23 GMT) | Ya existía: sin señales de 16:50 a 18:05 NY |
+
+La IA ahora usa **34 datos**.
+
+Fuentes: [ICT internal & external liquidity](https://innercircletrader.net/tutorials/ict-internal-external-liquidity/) · [IRL & ERL (TradingFinder)](https://tradingfinder.com/education/forex/ict-internal-and-external-range-liquidity) · [Liquidity pool (LuxAlgo)](https://www.luxalgo.com/library/concept/liquidity-pool.md) · [Trendline liquidity (LuxAlgo)](https://www.luxalgo.com/library/concept/trendline-liquidity.md) · [Equal highs/lows as liquidity](https://www.luxalgo.com/library/concept/equal-highs-lows-as-liquidity.md) · [Liquidity Swings (LuxAlgo)](https://www.tradingview.com/script/1S2VOnJP-Liquidity-Swings-LuxAlgo/) · [Gold liquidity sweep depth](https://goldhunts.com/gold-strategies/gold-liquidity-sweep) · [Gold stop loss guide](https://goldenviperea.com/blog/risk-money/good-stop-loss-for-xauusd) · [XAUUSD rollover spreads](https://fxnx.com/en/blog/xauusd-trading-hours-session-range-spread-cost-windows)
+
 ### 🌏 Qué mueve al oro en cada sesión (investigación)
 | Sesión (hora NY) | Qué la caracteriza | Cómo lo usa el indicador |
 |---|---|---|
