@@ -25,7 +25,7 @@ iDxySym  = input.symbol("TVC:DXY", "DXY Symbol", group = grpDx, tooltip = "Real-
 iDxyLen  = input.int(15, "DXY Momentum (bars)", minval = 3, maxval = 120, group = grpDx)
 iCorrLen = input.int(60, "Correlation Window (bars)", minval = 20, maxval = 300, group = grpDx)
 iDxyBlock = input.bool(true, "Block Signals Against a Strong DXY Move", group = grpDx)
-iUseY    = input.bool(true, "Use US 10Y Yield", group = grpDx,
+iUseY    = input.bool(false, "Use US 10Y Yield (extra data feed)", group = grpDx,
      tooltip = "Rising yields raise the opportunity cost of gold. Weighted by the live gold-yield correlation; the link weakened in 2024-2026, so the AI decides how much it matters.")
 iYSym    = input.symbol("TVC:US10Y", "US10Y Symbol", group = grpDx)
 iUseFix  = input.bool(false, "Block Signals at LBMA Gold Auctions (±5 min)", group = grpDx,
@@ -731,7 +731,12 @@ if newNyDay
 
 // SMT divergence vs correlated symbol
 smtOn = iUseSilver and iSmtMode != "Off"
-[oHraw, oLraw] = request.security(iUseSilver ? smtSym : syminfo.tickerid, timeframe.period, [high, low], ignore_invalid_symbol = true)
+float oHraw = na
+float oLraw = na
+if iUseSilver                                       // only load silver data when it is used
+    [sh_, sl_] = request.security(smtSym, timeframe.period, [high, low], ignore_invalid_symbol = true)
+    oHraw := sh_
+    oLraw := sl_
 oH = nz(oHraw, high)
 oL = nz(oLraw, low)
 ourHH = high >= nz(ta.highest(high, iSmtLen)[1], high)
@@ -744,8 +749,17 @@ smtBull = smtOn and ourLL and not othLL
 // ── DXY and US 10Y yield (gold drivers) ───────────────────────────────────
 // Gold usually moves opposite to both. Each driver only counts while the live
 // correlation of returns with gold is negative, scaled by how negative it is.
-[dxC, dxH, dxL] = request.security(iUseDxy ? iDxySym : syminfo.tickerid, timeframe.period, [close, high, low], ignore_invalid_symbol = true)
-yC = request.security(iUseY ? iYSym : syminfo.tickerid, timeframe.period, close, ignore_invalid_symbol = true)
+float dxC = na
+float dxH = na
+float dxL = na
+float yC  = na
+if iUseDxy                                          // only load DXY / US10Y data when they are used
+    [dc_, dh_, dl_] = request.security(iDxySym, timeframe.period, [close, high, low], ignore_invalid_symbol = true)
+    dxC := dc_
+    dxH := dh_
+    dxL := dl_
+if iUseY
+    yC := request.security(iYSym, timeframe.period, close, ignore_invalid_symbol = true)
 dxOk  = iUseDxy and not na(dxC)
 yOk   = iUseY and not na(yC)
 gRet  = math.log(close / nz(close[1], close))
@@ -1015,7 +1029,7 @@ var float swW   = 1.0
 var int   swMss = 0            // 1 = waiting for MSS · 2 = confirmed · 3 = failed / expired
 var float swRef = na
 var float swInv = na
-if barstate.isconfirmed
+if barstate.isconfirmed and last_bar_index - bar_index <= 2500     // sweeps older than the learning window are not needed
     int   sg = 0
     float wv = 0.0
     if f_swp(pmh, 1)
@@ -1147,14 +1161,19 @@ f_fvgDepth(float top, float btm, float a) =>
 var int armDir = 0
 var int tDir   = 0
 learnBars  = iPerf == "Fast" ? math.min(iLearnBars, 1500) : iPerf == "Balanced" ? math.min(iLearnBars, 2500) : iLearnBars
-recentBars = iPerf == "Fast" ? 60 : iPerf == "Balanced" ? 150 : 250
-sampleEv   = iPerf == "Fast" ? math.max(iSampleEvery, 20) : iSampleEvery
+recentBars = iPerf == "Fast" ? 40 : iPerf == "Balanced" ? 150 : 250
+sampleEv   = iPerf == "Fast" ? math.max(iSampleEvery, 30) : iSampleEvery
 inLearn  = last_bar_index - bar_index <= learnBars
 inRecent = last_bar_index - bar_index <= recentBars
 doScore  = inLearn and (inRecent or bar_index % sampleEv == 0 or armDir != 0 or (tDir != 0 and bar_index % 5 == 0))
 tfAName = f_tfName(iTfA)
 tfBName = f_tfName(iTfB)
-sigH    = doScore ? f_horizonSigma() : 0.0
+var float sigHc = 0.0
+var int   sigHb = -100000
+if doScore and bar_index - sigHb >= 5               // expected volatility changes slowly: refresh every 5 bars
+    sigHc := f_horizonSigma()
+    sigHb := bar_index
+sigH = sigHc
 
 // rolling volume profile (30 rows) of the last iVpBars chart bars
 vpHiS = ta.highest(high, iVpBars)
@@ -1212,19 +1231,11 @@ f_vpPath(float p1, float p2) =>
     int   b1 = f_vpBin(math.min(p1, p2))
     int   b2 = f_vpBin(math.max(p1, p2))
     float sm = 0.0
+    float bu = 0.0
     for b = b1 to b2
         sm += vpArr.get(b)
-    vpMean > 0 ? sm / (b2 - b1 + 1) / vpMean : 1.0
-// buyer (+1) / seller (−1) dominance of the volume traded between two prices
-f_vpDom(float p1, float p2) =>
-    int   b1 = f_vpBin(math.min(p1, p2))
-    int   b2 = f_vpBin(math.max(p1, p2))
-    float bu = 0.0
-    float tt = 0.0
-    for b = b1 to b2
         bu += vpBuy.get(b)
-        tt += vpArr.get(b)
-    tt > 0 ? (2.0 * bu - tt) / tt : 0.0
+    [vpMean > 0 ? sm / (b2 - b1 + 1) / vpMean : 1.0, sm > 0 ? (2.0 * bu - sm) / sm : 0.0]
 // volume at a price (0 outside the profile range)
 f_vpAt(float price) =>
     float r = 0.0
@@ -1401,7 +1412,9 @@ if nC > 0
             c.adrR := adrV > 0 ? math.max(-1.0, math.min(1.0, c.dir == 1 ? (runLoD + adrV - edge) / adrV : (edge - (runHiD - adrV)) / adrV)) : 0.0
             c.erA  := er * (erDir == c.dir ? 1.0 : -1.0)
             if vpMean > 0
-                c.pathV := f_vpPath(close, edge)
+                [pv1, dm1] = f_vpPath(close, edge)
+                c.pathV := pv1
+                c.domA  := dm1 * c.dir
                 c.lvlV  := f_vpAt(edge)
             float bullF = divBull ? 1.0 : 0.0
             float bearF = divBear ? 1.0 : 0.0
@@ -1412,8 +1425,6 @@ if nC > 0
             c.bbrA := bbrScore * c.dir
             c.evB  := evBias * c.dir
             c.pdA  := -pdPos * c.dir
-            if vpMean > 0
-                c.domA := f_vpDom(close, edge) * c.dir
             c.yA   := yScore * c.dir
             c.smtA := c.dir == 1 ? (smtBullRec ? 1.0 : 0.0) - (smtBearRec ? 1.0 : 0.0) : (smtBearRec ? 1.0 : 0.0) - (smtBullRec ? 1.0 : 0.0)
             int   hr1 = int(nyMin / 60)
