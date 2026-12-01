@@ -1,4 +1,4 @@
-# DOL Engine Pro · Draw on Liquidity (versión 1m)
+# DOL Engine Pro · Gold (XAUUSD) · versión 1m
 
 **Archivo:** [`DOL_Engine_Pro.pine`](./DOL_Engine_Pro.pine). Es la versión principal. El original `DOL_Engine.pine` se mantiene como v1.
 
@@ -23,17 +23,28 @@ Diseñado para usarse en el **gráfico de 1 minuto**. Los objetivos de liquidez 
   - La etiqueta muestra `★n/5`: cuántas confluencias se cumplieron (killzone, MSS, desplazamiento, premium/discount, SMT).
 - Opcional: BOS / MSS en el gráfico y barras de desequilibrio de order flow.
 
-### 📈 Instrumentos: Nasdaq y Oro
-Preset **Auto**: el indicador reconoce el activo del gráfico y ajusta killzones y par SMT (hora de Nueva York).
+### 🥇 Solo oro (XAUUSD) + DXY
+El indicador está especializado en **oro**. En otro símbolo, el panel muestra `⚠ Symbol · built for XAUUSD`.
 
-| | Nasdaq (NQ, MNQ, NAS100, US100, USTEC) | Oro (XAUUSD, GOLD, GC, MGC) |
-|---|---|---|
-| Killzone Londres | 02:00–05:00 | 02:00–05:00 |
-| Killzone NY AM | 08:30–11:00 (datos + apertura cash) | 08:20–11:00 (apertura COMEX) |
-| Killzone NY PM | 13:30–16:00 | 13:30–15:00 |
-| Par SMT | ES1! (futuros) / OANDA:SPX500USD (CFD) | SI1! (futuros) / OANDA:XAGUSD (spot) |
+| Módulo | Qué hace |
+|---|---|
+| **Killzones del oro** | Londres 02:00–05:00 · NY AM 08:20–11:00 (apertura COMEX) · NY PM 13:30–15:00 (cierre COMEX). Opening Range 08:20–08:50 |
+| **DXY** (`TVC:DXY`; alternativa en tiempo real `CAPITALCOM:DXY`) | Momentum (15 velas, z-score) y tendencia (EMA 200) del dólar → dirección implícita del oro, **ponderada por la correlación en vivo** oro–DXY (60 velas). Si la correlación deja de ser negativa, el DXY no cuenta |
+| **DXY en el Score** | El pilar de order flow (15 pts) pasa a ser 9 de flujo + 6 de DXY |
+| **9.ª confirmación** | El DXY apoya la dirección del objetivo (`✓x/9`) |
+| **SMT inversa con DXY** | El oro hace un nuevo máximo y el DXY no hace un nuevo mínimo (o al revés). SMT con plata opcional (*Also Compare With Silver*) |
+| **US10Y** (`TVC:US10Y`) | Si los rendimientos suben, presionan al oro. También se pondera por correlación; la IA decide cuánto pesa |
+| **Señales** | Se bloquean si el DXY empuja fuerte en contra (*Block Signals Against a Strong DXY Move*) |
+| **Deriva por hora** | Cuánto sube o baja el oro, en promedio, en cada hora de NY (dato para la IA) |
+| **Subastas LBMA** | 10:30 y 15:00 Londres: dato para la IA y bloqueo opcional de señales |
+| **Niveles redondos de $20** | Objetivos de bajo peso. Solo se dibujan si son el DOL o están en la lista de candidatos |
+| **PCE** | Fechas 2027 agregadas al calendario de noticias (BEA) |
 
-El par SMT se puede cambiar en *Safety Filters*. Usa un símbolo con datos en tiempo real: los futuros CME sin suscripción llegan con 10 minutos de retraso. Si no hay datos del par, el SMT simplemente no suma.
+En el panel, la fila **DXY** muestra `▼ ρ -0.62 → gold ▲`: hacia dónde va el dólar, la correlación actual y lo que implica para el oro. La IA ahora usa **30 datos**.
+
+**Lo que dice la investigación:** en datos diarios, la correlación oro–DXY suele estar entre -0.7 y -0.85, pero **se rompe en pánicos de mercado** (puede pasar a +0.3/+0.6), y en intradía un estudio la midió mucho más débil (~-0.2). La relación con los rendimientos reales (TIPS) también se debilitó en 2024–2026 por las compras de bancos centrales. Por eso los dos factores se ponderan por la correlación **medida en vivo** y no se asumen fijos. Un estudio encontró que el oro respeta niveles de $20 en una zona de ~$1.
+
+Fuentes: [Gold–dollar correlation, 10-year data](https://copi-tools.com/blog/gold-dollar-correlation/) · [Gold and currency markets, intraday multifractal study (PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC8566682/) · [Why gold and dollar rise together (2026)](https://fxnx.com/en/blog/why-gold-dollar-now-rise-together) · [Gold vs real yields 1997-2026](https://eco3min.fr/en/gold-vs-real-yields-tips-inverse-correlation-history/) · [Gold and real yields August 2026](https://piptheory.com/research/gold-rally-august-2026-real-yields-marginal-buyer) · [LBMA Gold Price (ICE)](https://www.theice.com/iba/lbma-gold-price) · [SMT divergence gold vs DXY](https://www.tradingview.com/chart/AUDUSD/KTnOEaeW-SMT-Divergent-Example-with-Gold-and-DXY/) · [XAUUSD $20 levels test](https://www.mql5.com/en/blogs/post/775454) · [BEA release schedule](https://www.bea.gov/news/schedule/next-year)
 
 ### ⚡ Rendimiento
 - `calc_bars_count = 5000`: el indicador calcula solo las últimas ~5000 velas, unos 3.5 días en 1m.

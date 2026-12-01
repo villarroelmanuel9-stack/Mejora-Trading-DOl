@@ -14,13 +14,22 @@
 //  → levels do not repaint. The active target / HUD update live.
 //  Educational tool — not financial advice.
 // ════════════════════════════════════════════════════════════════════════════
-indicator("DOL Engine Pro · Draw on Liquidity", shorttitle = "DOL Engine Pro", overlay = true,
+indicator("DOL Engine Pro · Gold (XAUUSD)", shorttitle = "DOL Gold Pro", overlay = true,
      max_boxes_count = 100, max_lines_count = 200, max_labels_count = 200, max_bars_back = 500, calc_bars_count = 5000)
 
 // ─────────────────────────────────────────────────────────────── INPUTS ─────
-grpI = "📈 Instrument"
-iPreset = input.string("Auto", "Instrument Preset", options = ["Auto", "Nasdaq", "Gold (XAUUSD)", "Custom"], group = grpI,
-     tooltip = "Auto detects Nasdaq (NQ, MNQ, NAS100, US100, USTEC) and Gold (XAUUSD, GOLD, GC, MGC) and sets killzones + SMT pair. Custom uses the killzones from Safety Filters.")
+grpDx = "💵 DXY · US10Y (gold drivers)"
+iUseDxy  = input.bool(true, "Use DXY (US Dollar Index)", group = grpDx,
+     tooltip = "Gold usually moves opposite to the dollar. The DXY only counts while the live gold-DXY correlation is negative (the relationship can break in risk-off markets).")
+iDxySym  = input.symbol("TVC:DXY", "DXY Symbol", group = grpDx, tooltip = "Real-time alternatives: CAPITALCOM:DXY, ICEUS:DX1! (needs data subscription).")
+iDxyLen  = input.int(15, "DXY Momentum (bars)", minval = 3, maxval = 120, group = grpDx)
+iCorrLen = input.int(60, "Correlation Window (bars)", minval = 20, maxval = 300, group = grpDx)
+iDxyBlock = input.bool(true, "Block Signals Against a Strong DXY Move", group = grpDx)
+iUseY    = input.bool(true, "Use US 10Y Yield", group = grpDx,
+     tooltip = "Rising yields raise the opportunity cost of gold. Weighted by the live gold-yield correlation; the link weakened in 2024-2026, so the AI decides how much it matters.")
+iYSym    = input.symbol("TVC:US10Y", "US10Y Symbol", group = grpDx)
+iUseFix  = input.bool(false, "Block Signals at LBMA Gold Auctions (±5 min)", group = grpDx,
+     tooltip = "LBMA Gold Price auctions: 10:30 and 15:00 London time.")
 
 grpP = "⚡ Performance"
 iPerf = input.string("Fast", "Performance Mode", options = ["Fast", "Balanced", "Full"], group = grpP,
@@ -88,8 +97,8 @@ iSigLines = input.bool(true, "Show Entry / SL / TP", group = grpX)
 grpSF = "🛡 Safety Filters (no extra drawings)"
 iUseKZ   = input.bool(true, "Signals only inside Killzones", group = grpSF)
 iKz1     = input.session("0200-0500", "Killzone London", group = grpSF)
-iKz2     = input.session("0830-1100", "Killzone NY AM", group = grpSF)
-iKz3     = input.session("1330-1600", "Killzone NY PM", group = grpSF)
+iKz2     = input.session("0820-1100", "Killzone NY AM (COMEX open)", group = grpSF)
+iKz3     = input.session("1330-1500", "Killzone NY PM", group = grpSF)
 iUseNews = input.bool(true, "Block Signals in News Windows", group = grpSF)
 iNews1   = input.session("0825-0840", "News Window 1", group = grpSF)
 iNews2   = input.session("0955-1005", "News Window 2", group = grpSF)
@@ -101,9 +110,10 @@ iNewsPost = input.int(30, "Minutes After News", minval = 0, maxval = 240, group 
 iUseClose = input.bool(true, "Block Signals at Daily Close (16:50-18:05 NY)", group = grpSF)
 iUsePD   = input.bool(true, "Premium / Discount Filter", group = grpSF,
      tooltip = "SELL only if the sweep happened in premium (above the 2-day range midpoint), BUY only in discount.")
-iSmtSym  = input.symbol("", "SMT Symbol (blank = preset pair)", group = grpSF,
-     tooltip = "Blank: Nasdaq → ES1! (futures) or SPX500 (CFD) · Gold → SI1! (futures) or XAGUSD (spot). Use a real-time symbol you have data for.")
-iSmtMode = input.string("Off", "SMT Divergence", options = ["Off", "Bonus", "Required"], group = grpSF)
+iSmtSym  = input.symbol("", "Silver SMT Symbol (blank = auto)", group = grpSF,
+     tooltip = "Blank: SI1! on gold futures, OANDA:XAGUSD on spot gold. The inverse SMT with the DXY is always on when the DXY is used.")
+iSmtMode = input.string("Bonus", "SMT Divergence (silver + DXY)", options = ["Off", "Bonus", "Required"], group = grpSF)
+iUseSilver = input.bool(false, "Also Compare With Silver (extra data feed)", group = grpSF)
 iSmtLen  = input.int(30, "SMT Lookback (bars)", minval = 5, maxval = 200, group = grpSF)
 iConsPoT = input.bool(true, "Conservative PoT", group = grpSF,
      tooltip = "Ignores favourable drift, trims volatility 15 % and reduces it outside killzones → PoT is harder to inflate.")
@@ -118,8 +128,8 @@ iThrMode     = input.string("Auto (learned)", "Confirmation Threshold", options 
      tooltip = "Auto: picks the lowest Confirmation level (70 / 80 / 90) whose measured hit rate reaches the target. Until there is enough data it uses the fixed value.")
 iTargetHit   = input.int(70, "Target DOL Hit Rate (%)", minval = 40, maxval = 95, group = grpL)
 iMinSamples  = input.int(20, "Min Samples per Level", minval = 5, maxval = 500, group = grpL)
-iMinConfs    = input.int(5, "Min Confirmations (of 8)", minval = 0, maxval = 8, group = grpL,
-     tooltip = "1H bias · 15m bias · 4H bias · order flow · clear path · cross-TF confluence · killzone · within daily range (ADR)")
+iMinConfs    = input.int(5, "Min Confirmations (of 9)", minval = 0, maxval = 9, group = grpL,
+     tooltip = "1H bias · 15m bias · 4H bias · order flow · clear path · cross-TF confluence · killzone · within daily range (ADR) · DXY")
 iSigAdaptive = input.bool(true, "Hide Signal Setups with Negative Expectancy", group = grpL)
 iMinSigSamp  = input.int(8, "Min Signals per Setup", minval = 3, maxval = 100, group = grpL)
 iShowStats   = input.bool(true, "Self-Stats Rows in HUD", group = grpL)
@@ -158,15 +168,11 @@ CLEAR = #00000000
 // ─────────────────────────────────────────────────────────── INSTRUMENT ─────
 tkU   = str.upper(syminfo.ticker)
 isAu  = str.contains(tkU, "XAU") or str.contains(tkU, "GOLD") or str.startswith(tkU, "GC") or str.startswith(tkU, "MGC")
-isNq  = str.contains(tkU, "NQ") or str.contains(tkU, "NAS") or str.contains(tkU, "US100") or str.contains(tkU, "USTEC") or str.contains(tkU, "NDX") or str.contains(tkU, "USTECH")
 isFut = syminfo.type == "futures" or str.contains(tkU, "1!")
-inst  = iPreset == "Nasdaq" ? "NQ" : iPreset == "Gold (XAUUSD)" ? "XAU" : iPreset == "Custom" ? "CUSTOM" : isAu ? "XAU" : isNq ? "NQ" : "CUSTOM"
-// killzones (New York time)
-//   Nasdaq: London 02-05 · NY AM 08:30-11 (data + cash open) · NY PM 13:30-16
-//   Gold  : London 02-05 · NY AM 08:20-11 (COMEX open)       · NY PM 13:30-15
-kz1 = inst == "CUSTOM" ? iKz1 : "0200-0500"
-kz2 = inst == "XAU" ? "0820-1100" : inst == "NQ" ? "0830-1100" : iKz2
-kz3 = inst == "XAU" ? "1330-1500" : inst == "NQ" ? "1330-1600" : iKz3
+// gold only: killzones (New York time) London 02-05 · NY AM 08:20-11 (COMEX open) · NY PM 13:30-15
+kz1 = iKz1
+kz2 = iKz2
+kz3 = iKz3
 
 // NY clock (minutes since midnight). One calculation per bar replaces the
 // session-string lookups used by killzones, news windows, sessions and opens.
@@ -184,10 +190,9 @@ var int kz2A = f_sA(kz2)
 var int kz2B = f_sB(kz2)
 var int kz3A = f_sA(kz3)
 var int kz3B = f_sB(kz3)
-// SMT pair (positively correlated)
-smtAuto = inst == "NQ" ? (isFut ? "CME_MINI:ES1!" : "OANDA:SPX500USD") : inst == "XAU" ? (isFut ? "COMEX:SI1!" : "OANDA:XAGUSD") : ""
-smtSym  = iSmtSym != "" ? iSmtSym : smtAuto
-instName = inst == "NQ" ? "NASDAQ" : inst == "XAU" ? "GOLD" : "CUSTOM"
+// silver SMT pair (positively correlated with gold)
+smtSym  = iSmtSym != "" ? iSmtSym : isFut ? "COMEX:SI1!" : "OANDA:XAGUSD"
+instName = isAu ? "GOLD" : "⚠ NOT GOLD"
 
 // ─────────────────────────────────────────────────────────────── HELPERS ────
 f_tfName(string tf) =>
@@ -666,7 +671,7 @@ var int nyB = f_sB(iNy)
 [nyH, nyHt, nyL, nyLt, inNy]   = f_session(f_inM(nyA, nyB))
 
 // market opens: opening range (first 30 min of the cash / COMEX open), NDOG / NWOG, midnight open
-orSess = inst == "XAU" ? "0820-0850" : "0930-1000"
+orSess = "0820-0850"        // gold: first 30 min after the COMEX open
 var int orA = f_sA(orSess)
 var int orB = f_sB(orSess)
 [orH, orHt, orL, orLt, inOR] = f_session(f_inM(orA, orB))
@@ -680,8 +685,8 @@ if newNyDay
     mopT := time
 
 // SMT divergence vs correlated symbol
-smtOn = smtSym != "" and iSmtMode != "Off"
-[oHraw, oLraw] = request.security(smtSym == "" ? syminfo.tickerid : smtSym, timeframe.period, [high, low], ignore_invalid_symbol = true)
+smtOn = iUseSilver and iSmtMode != "Off"
+[oHraw, oLraw] = request.security(iUseSilver ? smtSym : syminfo.tickerid, timeframe.period, [high, low], ignore_invalid_symbol = true)
 oH = nz(oHraw, high)
 oL = nz(oLraw, low)
 ourHH = high >= nz(ta.highest(high, iSmtLen)[1], high)
@@ -690,6 +695,37 @@ othHH = oH >= nz(ta.highest(oH, iSmtLen)[1], oH)
 othLL = oL <= nz(ta.lowest(oL, iSmtLen)[1], oL)
 smtBear = smtOn and ourHH and not othHH      // we took highs, they did not
 smtBull = smtOn and ourLL and not othLL
+
+// ── DXY and US 10Y yield (gold drivers) ───────────────────────────────────
+// Gold usually moves opposite to both. Each driver only counts while the live
+// correlation of returns with gold is negative, scaled by how negative it is.
+[dxC, dxH, dxL] = request.security(iUseDxy ? iDxySym : syminfo.tickerid, timeframe.period, [close, high, low], ignore_invalid_symbol = true)
+yC = request.security(iUseY ? iYSym : syminfo.tickerid, timeframe.period, close, ignore_invalid_symbol = true)
+dxOk  = iUseDxy and not na(dxC)
+yOk   = iUseY and not na(yC)
+gRet  = math.log(close / nz(close[1], close))
+dxRet = math.log(nz(dxC, 1.0) / nz(dxC[1], nz(dxC, 1.0)))
+yChg  = nz(yC) - nz(yC[1], nz(yC))
+dxCorr = nz(ta.correlation(gRet, dxRet, iCorrLen))
+yCorr  = nz(ta.correlation(gRet, yChg, iCorrLen))
+f_momZ(float src, int len) =>
+    float sd = ta.stdev(src - src[1], 100)
+    sd > 0 ? math.max(-1.0, math.min(1.0, (src - src[len]) / (sd * math.sqrt(len)) / 2.0)) : 0.0
+dxMom   = f_momZ(nz(dxC), iDxyLen)
+yMom    = f_momZ(nz(yC), iDxyLen)
+dxTrend = nz(dxC) > nz(ta.ema(nz(dxC), 200)) ? 1.0 : -1.0
+// implied gold direction (−1…+1) weighted by the inverse correlation
+dxyScore = dxOk ? -(0.6 * dxMom + 0.4 * dxTrend) * math.max(0.0, math.min(1.0, -dxCorr / 0.5)) : 0.0
+yScore   = yOk ? -yMom * math.max(0.0, math.min(1.0, -yCorr / 0.5)) : 0.0
+// inverse SMT with the DXY: gold makes a new high but the DXY does not make a new low (and vice versa)
+dxHH = nz(dxH) >= nz(ta.highest(nz(dxH), iSmtLen)[1], nz(dxH))
+dxLL = nz(dxL) <= nz(ta.lowest(nz(dxL), iSmtLen)[1], nz(dxL))
+smtDxBear = dxOk and iSmtMode != "Off" and ourHH and not dxLL
+smtDxBull = dxOk and iSmtMode != "Off" and ourLL and not dxHH
+smtBearAny = smtBear or smtDxBear
+smtBullAny = smtBull or smtDxBull
+smtBearRec = nz(ta.barssince(smtBearAny), 999) <= 20
+smtBullRec = nz(ta.barssince(smtBullAny), 999) <= 20
 
 // 1m micro swings for MSS confirmation
 mpH = ta.pivothigh(high, iMssLen, iMssLen)
@@ -787,7 +823,11 @@ inKZ    = f_inM(kz1A, kz1B) or f_inM(kz2A, kz2B) or f_inM(kz3A, kz3B)
 inNews  = f_inM(n1A, n1B) or f_inM(n2A, n2B) or f_inM(n3A, n3B)
 inClose = iUseClose and f_inM(1010, 1085)          // 16:50-18:05 NY
 
-// high-impact news calendar (official Fed / BLS dates, New York time)
+// LBMA Gold Price auctions 10:30 and 15:00 London (±5 min)
+ldMin = hour(time, "Europe/London") * 60 + minute(time, "Europe/London")
+inFix = (ldMin >= 625 and ldMin < 635) or (ldMin >= 895 and ldMin < 905)
+
+// high-impact news calendar (official Fed / BLS / BEA dates, New York time)
 var array<int>    evT = array.new<int>()
 var array<string> evN = array.new<string>()
 f_ev(string nm, int y, int m, int d, int h, int mi) =>
@@ -826,6 +866,25 @@ if barstate.isfirst
     f_ev("NFP", 2027, 11, 5, 8, 30)
     f_ev("CPI", 2027, 11, 10, 8, 30)
     f_ev("FOMC", 2027, 11, 17, 14, 0)
+    f_ev("PCE", 2027, 3, 31, 8, 30)
+    f_ev("PCE", 2027, 5, 27, 8, 30)
+    f_ev("PCE", 2027, 8, 25, 8, 30)
+    f_ev("PCE", 2027, 9, 30, 8, 30)
+    f_ev("PCE", 2027, 10, 28, 8, 30)
+    f_ev("PCE", 2027, 11, 24, 8, 30)
+    f_ev("PCE", 2027, 12, 22, 8, 30)
+    // keep the list in time order for the pointer below
+    if evT.size() > 1
+        array<int> ix = evT.sort_indices(order.ascending)
+        array<int>    t2 = array.new<int>()
+        array<string> n2 = array.new<string>()
+        for k = 0 to ix.size() - 1
+            t2.push(evT.get(ix.get(k)))
+            n2.push(evN.get(ix.get(k)))
+        evT.clear()
+        evN.clear()
+        evT.concat(t2)
+        evN.concat(n2)
     f_ev("NFP", 2027, 12, 3, 8, 30)
     f_ev("CPI", 2027, 12, 10, 8, 30)
 var int evI = 0
@@ -843,10 +902,12 @@ calNear = iUseCal and not na(evMins) and evMins <= iNewsPre and evMins >= -iNews
 
 // intraday volatility seasonality: EWMA of the squared 1-bar change per NY hour
 var array<float> hVar = array.new<float>(24, na)
+var array<float> hMu  = array.new<float>(24, 0.0)     // EWMA of the 1-bar change per NY hour (drift by session)
 if barstate.isconfirmed and not na(chg)
     int   hNow = hour(time, iTz)
     float hv0  = hVar.get(hNow)
     hVar.set(hNow, na(hv0) ? chg * chg : hv0 + 0.03 * (chg * chg - hv0))
+    hMu.set(hNow, hMu.get(hNow) + 0.02 * (chg - hMu.get(hNow)))
 
 // expected price spread over the next iHorizon bars, following the hourly profile
 f_horizonSigma() =>
@@ -991,6 +1052,10 @@ type Cand
     float  pdA    = 0.0      // premium / discount: + when travelling from discount up / premium down
     float  domA   = 0.0      // volume-profile buyer/seller dominance along the path, aligned
     float  bey    = 0.0      // 1 = more liquidity beyond the target in the same direction
+    float  dxyA   = 0.0      // DXY-implied gold direction aligned with the target (correlation-weighted)
+    float  yA     = 0.0      // US10Y-implied gold direction aligned with the target
+    float  smtA   = 0.0      // recent SMT (silver / inverse DXY) aligned with the target
+    float  hrA    = 0.0      // typical drift of this NY hour aligned with the target
 
 f_edge(Cand c) =>
     c.zone and iTouchCE ? (c.top + c.btm) / 2.0 : c.dir == 1 ? c.btm : c.top
@@ -1179,6 +1244,11 @@ if doScore
     f_add(cs, "ORL", "SES", orL, orL, orLt, 2, 15.0, false, tol)
     f_add(cs, "NDOG", "1D", ndT, ndB, ndTm, 2, 14.0, true, tol)
     f_add(cs, "NWOG", "1W", nwT, nwB, nwTm, 3, 18.0, true, tol)
+    // $20 round numbers
+    float rnUp = math.ceil(close / 20.0) * 20.0
+    float rnDn = math.floor(close / 20.0) * 20.0
+    f_add(cs, "R20", "$", rnUp == close ? rnUp + 20.0 : rnUp, rnUp == close ? rnUp + 20.0 : rnUp, time[60], 1, 9.0, false, tol)
+    f_add(cs, "R20", "$", rnDn == close ? rnDn - 20.0 : rnDn, rnDn == close ? rnDn - 20.0 : rnDn, time[60], 1, 9.0, false, tol)
     // volume profile references
     f_add(cs, "POC", "VP", vpPoc, vpPoc, vpT, 2, 13.0, false, tol)
     f_add(cs, "VAH", "VP", vpVah, vpVah, vpT, 1, 11.0, false, tol)
@@ -1203,10 +1273,11 @@ f_kB(float conv) =>
 //           opposite-side pressure (best model PoT of the other direction) ·
 //           FVG volume · OB quality · volume-profile path · volume at target ·
 //           order-flow divergence · midnight-open position · 1H EMA trend · news nearby ·
-//           MSS-weighted sweep · BBR · order-flow events · premium/discount · VP dominance · liquidity beyond
-NF = 25
-var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+//           MSS-weighted sweep · BBR · order-flow events · premium/discount · VP dominance · liquidity beyond ·
+//           DXY · US10Y · SMT (silver / inverse DXY) · hourly drift · LBMA auction
+NF = 30
+var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 var int aiN = 0        // resolved samples the AI has learned from
 f_sig(float z) =>
     1.0 / (1.0 + math.exp(-math.max(-30.0, math.min(30.0, z))))
@@ -1214,16 +1285,17 @@ f_logit(float p) =>
     float q = math.max(0.02, math.min(0.98, p))
     math.log(q / (1.0 - q))
 f_feats(Cand c) =>
-    array.from(1.0, c.lp, c.conv / 100.0 - 0.7, c.confs / 8.0 - 0.5, c.dist / iMaxATR, c.adrR, c.erA, c.zone ? 0.0 : 1.0, inKZ ? 1.0 : 0.0, c.tier / 4.0, c.opp,
+    array.from(1.0, c.lp, c.conv / 100.0 - 0.7, c.confs / 9.0 - 0.5, c.dist / iMaxATR, c.adrR, c.erA, c.zone ? 0.0 : 1.0, inKZ ? 1.0 : 0.0, c.tier / 4.0, c.opp,
          math.min(c.rv, 3.0) / 3.0, c.obq, math.min(c.pathV, 3.0) / 3.0, math.min(c.lvlV, 3.0) / 3.0, c.fdiv, c.moA, c.emaA, calNear ? 1.0 : 0.0,
-         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey)
+         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, inFix ? 1.0 : 0.0)
 // same features as f_feats, without allocating an array per candidate
 f_predC(Cand c) =>
-    float z = W.get(0) + W.get(1) * c.lp + W.get(2) * (c.conv / 100.0 - 0.7) + W.get(3) * (c.confs / 8.0 - 0.5) + W.get(4) * (c.dist / iMaxATR) +
+    float z = W.get(0) + W.get(1) * c.lp + W.get(2) * (c.conv / 100.0 - 0.7) + W.get(3) * (c.confs / 9.0 - 0.5) + W.get(4) * (c.dist / iMaxATR) +
          W.get(5) * c.adrR + W.get(6) * c.erA + W.get(7) * (c.zone ? 0.0 : 1.0) + W.get(8) * (inKZ ? 1.0 : 0.0) + W.get(9) * (c.tier / 4.0) +
          W.get(10) * c.opp + W.get(11) * (math.min(c.rv, 3.0) / 3.0) + W.get(12) * c.obq + W.get(13) * (math.min(c.pathV, 3.0) / 3.0) +
          W.get(14) * (math.min(c.lvlV, 3.0) / 3.0) + W.get(15) * c.fdiv + W.get(16) * c.moA + W.get(17) * c.emaA + W.get(18) * (calNear ? 1.0 : 0.0) +
-         W.get(19) * c.swE + W.get(20) * c.bbrA + W.get(21) * c.evB + W.get(22) * c.pdA + W.get(23) * c.domA + W.get(24) * c.bey
+         W.get(19) * c.swE + W.get(20) * c.bbrA + W.get(21) * c.evB + W.get(22) * c.pdA + W.get(23) * c.domA + W.get(24) * c.bey +
+         W.get(25) * c.dxyA + W.get(26) * c.yA + W.get(27) * c.smtA + W.get(28) * c.hrA + W.get(29) * (inFix ? 1.0 : 0.0)
     f_sig(z)
 // measured hit rate for Confirmation ≥ level bucket b
 f_kRate(int b) =>
@@ -1258,7 +1330,9 @@ if nC > 0
             float sDepth = math.min(25.0, c.depth)
             float sAlign = (biasA == c.dir ? 12.0 : biasA == 0 ? 5.0 : 0.0) + (biasB == c.dir ? 8.0 : biasB == 0 ? 3.0 : 0.0) +
                  (biasC == c.dir ? 5.0 : biasC == 0 ? 2.0 : 0.0)
-            float sFlow  = 15.0 * math.max(0.0, math.min(1.0, 0.5 + (flowPct - 50.0) * c.dir / 20.0))
+            float ff     = math.max(0.0, math.min(1.0, 0.5 + (flowPct - 50.0) * c.dir / 20.0))
+            c.dxyA := dxyScore * c.dir
+            float sFlow  = dxOk ? 9.0 * ff + 6.0 * math.max(0.0, math.min(1.0, 0.5 + c.dxyA / 2.0)) : 15.0 * ff
             float sProx  = 20.0 * (1.0 - d / iMaxATR)
             int   nBlock = 0
             array<float> zs = c.dir == 1 ? zUp : zDn
@@ -1288,6 +1362,11 @@ if nC > 0
             c.pdA  := -pdPos * c.dir
             if vpMean > 0
                 c.domA := f_vpDom(close, edge) * c.dir
+            c.yA   := yScore * c.dir
+            c.smtA := c.dir == 1 ? (smtBullRec ? 1.0 : 0.0) - (smtBearRec ? 1.0 : 0.0) : (smtBearRec ? 1.0 : 0.0) - (smtBullRec ? 1.0 : 0.0)
+            int   hr1 = int(nyMin / 60)
+            float hv1 = hVar.get(hr1)
+            c.hrA  := na(hv1) or hv1 <= 0 ? 0.0 : math.max(-1.0, math.min(1.0, hMu.get(hr1) / math.sqrt(hv1) * 5.0)) * c.dir
             int cf = 0
             cf += biasA == c.dir ? 1 : 0
             cf += biasB == c.dir ? 1 : 0
@@ -1297,6 +1376,7 @@ if nC > 0
             cf += c.merged > 0 or c.tier >= 3 ? 1 : 0
             cf += inKZ ? 1 : 0
             cf += c.adrR >= 0 ? 1 : 0
+            cf += c.dxyA >= 0.2 ? 1 : 0
             c.confs := cf
         convs.push(c.conv)
 
@@ -1626,21 +1706,23 @@ if iShowSig and barstate.isconfirmed and inLearn
     // ── fire
     if armDir != 0 and tDir == 0
         armExt := armDir == -1 ? math.max(armExt, high) : math.min(armExt, low)
-        armSmt := armSmt or (armDir == -1 ? smtBear : smtBull)
+        armSmt := armSmt or (armDir == -1 ? smtBearAny : smtBullAny)
         bool dispOk = math.abs(close - open) >= 0.5 * atrChart
         bool mssOk  = na(armMss) ? true : armDir == -1 ? close < armMss : close > armMss
         bool modeOk = iSigMode == "Rejection" ? true : iSigMode == "Rejection + Displacement" ? dispOk : mssOk
         bool kzOk   = not iUseKZ or inKZ
         bool newsOk = (not iUseNews or not inNews) and not calNear and not inClose
         bool pdOk   = not iUsePD or armPD
-        bool smtOk  = not smtOn or iSmtMode != "Required" or armSmt
+        bool smtOk  = iSmtMode != "Required" or armSmt
+        bool dxyOk  = not iDxyBlock or not dxOk or dxyScore * armDir > -0.5
+        bool fixOk  = not iUseFix or not inFix
         bool dolOk  = activeDir == armDir                       // active DOL agrees with the trade
         bool candle = armDir == -1 ? close < armLvl and close < open : close > armLvl and close > open
         float slP   = armDir == -1 ? armExt + iSlBuf * atrRef : armExt - iSlBuf * atrRef
         float risk  = math.abs(close - slP)
         float rr    = risk > 0 and not na(activeLvl) ? math.abs(activeLvl - close) / risk : 0.0
         bool rrOk   = rr >= iMinRR
-        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and not conflict
+        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and dxyOk and fixOk and not conflict
             bool sell = armDir == -1
             tDir   := armDir
             tEntry := close
@@ -1723,10 +1805,11 @@ if iShowMS and barstate.isconfirmed and inLearn
 f_ck(float v) =>
     v >= 0.2 ? "✔" : v <= -0.2 ? "✖" : "·"
 f_tip(Cand c) =>
-    string t = c.name + " " + c.tf + (c.dir == 1 ? " ▲" : " ▼") + "\nScore " + str.tostring(c.conv, "#") + "/100 · PoT AI " + str.tostring(c.cpot, "#") + "% · ✓" + str.tostring(c.confs) + "/8"
+    string t = c.name + " " + c.tf + (c.dir == 1 ? " ▲" : " ▼") + "\nScore " + str.tostring(c.conv, "#") + "/100 · PoT AI " + str.tostring(c.cpot, "#") + "% · ✓" + str.tostring(c.confs) + "/9"
     t += "\n" + f_ck(biasC == c.dir ? 1 : biasC == 0 ? 0 : -1) + " 4H  " + f_ck(biasA == c.dir ? 1 : biasA == 0 ? 0 : -1) + " 1H  " + f_ck(biasB == c.dir ? 1 : biasB == 0 ? 0 : -1) + " 15m  " + f_ck(c.emaA) + " EMA 1H"
     t += "\n" + f_ck(c.swE) + " Sweep+MSS  " + f_ck(c.evB) + " OF events  " + f_ck(c.fdiv) + " CVD div  " + f_ck(c.bbrA) + " BBR"
     t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
+    t += "\n" + f_ck(c.dxyA) + " DXY (ρ " + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
     t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")
     t
@@ -1771,7 +1854,7 @@ if barstate.islast
         dLabels.push(label.new(int(p.t + (xR - p.t) / 2), edge, "1. " + p.name + " · " + str.tostring(bars) + " bars", xloc = xloc.bar_time,
              style = label.style_label_center, color = cBg, textcolor = color.new(cAcc, 25), size = size.tiny, text_font_family = font.family_monospace))
         dLabels.push(label.new(xR, edge, "◆ " + f_grade(p.conv) + "  " + p.name + (p.merged > 0 ? "  ⊕" + str.tostring(p.merged) : "") + "\n" +
-             p.tf + "  " + str.tostring(p.cpot, "#.0") + "%  ✓" + str.tostring(p.confs) + "/8" + (conflict ? "  ⚠" : ""), xloc = xloc.bar_time, style = label.style_label_left, color = cRow,
+             p.tf + "  " + str.tostring(p.cpot, "#.0") + "%  ✓" + str.tostring(p.confs) + "/9" + (conflict ? "  ⚠" : ""), xloc = xloc.bar_time, style = label.style_label_left, color = cRow,
              textcolor = cAcc, size = size.small, textalign = text.align_left, text_font_family = font.family_monospace, tooltip = f_tip(p)))
 
     // ── candidate ladder (runner-ups)
@@ -1816,7 +1899,7 @@ if barstate.islast
                          bgcolor = color.new(cAcc, drawn.get(i) ? 86 : 90), text = c.name + " " + c.tf + (c.conv > 0 ? " · " + str.tostring(c.cpot, "#") + "%" : ""), text_size = size.tiny,
                          text_color = color.new(cAcc, 45), text_halign = text.align_right, text_valign = text.align_center,
                          text_font_family = font.family_monospace))
-            else if iShowLevels and not drawn.get(i)
+            else if iShowLevels and not drawn.get(i) and c.name != "R20"
                 float e = f_edge(c)
                 dLines.push(line.new(c.t, e, xL2, e, xloc = xloc.bar_time, color = color.new(cMute, 40), style = line.style_dotted, width = 1))
                 dLabels.push(label.new(xL2, e, c.name, xloc = xloc.bar_time, style = label.style_label_left, color = CLEAR,
@@ -1845,7 +1928,7 @@ if barstate.islast
             bool aiReady = aiN >= iMinSamples
             f_hud(2, "PoT AI " + str.tostring(iHorizon) + "b", aiReady ? f_bar(s.cpot) + " " + str.tostring(s.cpot, "#.0") + "%" :
                  "learning · n " + str.tostring(aiN) + " · ~" + str.tostring(s.cpot, "#") + "%", cMute, aiReady ? vc : cMute, cBg)
-            f_hud(3, "Score ≥" + str.tostring(effMinConv) + " ✓" + str.tostring(s.confs) + "/8", f_bar(s.conv) + " " + str.tostring(s.conv, "#") + "/100", cMute, vc, cBg)
+            f_hud(3, "Score ≥" + str.tostring(effMinConv) + " ✓" + str.tostring(s.confs) + "/9", f_bar(s.conv) + " " + str.tostring(s.conv, "#") + "/100", cMute, vc, cBg)
             f_hud(4, "Distance", str.tostring(s.dist, "#.##") + " × " + tfBName + " ATR " + (s.dir == 1 ? "↑" : "↓"), cMute, vc, cBg)
         else
             f_hud(1, "◇ NO TARGET", "in range", cMute, cMute, cRow)
@@ -1853,7 +1936,11 @@ if barstate.islast
             Cand oc = cs.get(oppI)
             f_hud(5, "⚠ CONFLICT", (oc.dir == 1 ? "↑ " : "↓ ") + oc.name + " " + oc.tf + " " + str.tostring(oc.cpot, "#") + "%", cBear, cBear, cRow)
         else
-            f_hud(5, "Engines", tfAName + " · " + tfBName, cMute, cMute, cBg)
+            if dxOk
+                string dxTxt = (dxMom > 0.1 ? "▲ " : dxMom < -0.1 ? "▼ " : "◆ ") + "ρ " + str.tostring(dxCorr, "#.00") + "  → gold " + (dxyScore >= 0.2 ? "▲" : dxyScore <= -0.2 ? "▼" : "◆")
+                f_hud(5, "DXY", dxTxt, cMute, dxyScore >= 0.2 ? cAcc : dxyScore <= -0.2 ? cBear : cMute, cBg)
+            else
+                f_hud(5, "Engines", tfAName + " · " + tfBName, cMute, cMute, cBg)
         // session flow
         string sesName = inAsia ? "ASIA" : inLon ? "LON" : inNy ? "NY" : "—"
         int    sDir    = close >= nz(dayOpen, close) ? 1 : -1
@@ -1902,7 +1989,9 @@ if barstate.islast
         string cntLbl = iCountMode == "Trading day" ? "DOL today" : "DOL NY 9:30" + (inNyCash ? "" : " ·closed")
         f_hud(18, cntLbl, "✓ " + str.tostring(dHit) + " / " + str.tostring(dNew) + (dNew > 0 ? " · " + str.tostring(100.0 * dHit / dNew, "#") + "%" : ""),
              cMute, dNew > 0 and 100.0 * dHit / dNew >= iTargetHit ? cAcc : cTxt, cRow)
-        if timeframe.in_seconds(timeframe.period) > 60
+        if not isAu
+            f_hud(19, "⚠ Symbol", "built for XAUUSD", cBear, cBear, cBg)
+        else if timeframe.in_seconds(timeframe.period) > 60
             f_hud(19, "⚠ Chart TF", "built for 1m", cBear, cBear, cBg)
         if iMyOn and iMyEntry > 0 and iMySL > 0 and iMyTP > 0 and iMySL != iMyTP
             int   md    = iMyTP > iMySL ? 1 : -1
@@ -1933,7 +2022,7 @@ alertcondition(evMS,    "BOS / MSS",              "DOL Engine Pro · structure b
 if evNew and primI >= 0
     Cand p = cs.get(primI)
     alert("DOL Engine Pro · " + (p.dir == 1 ? "▲ " : "▼ ") + p.name + " " + p.tf + " @ " + str.tostring(f_edge(p), format.mintick) +
-         " · Score " + str.tostring(p.conv, "#") + "/100 (" + str.tostring(p.confs) + "/8) · PoT AI " + str.tostring(p.cpot, "#.0") + "%", alert.freq_once_per_bar_close)
+         " · Score " + str.tostring(p.conv, "#") + "/100 (" + str.tostring(p.confs) + "/9) · PoT AI " + str.tostring(p.cpot, "#.0") + "%", alert.freq_once_per_bar_close)
 if evBuy or evSell
     alert("DOL Engine Pro · " + (evSell ? "SELL" : "BUY") + " " + syminfo.ticker + " @ " + str.tostring(sigEntry, format.mintick) +
          " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick), alert.freq_once_per_bar_close)
