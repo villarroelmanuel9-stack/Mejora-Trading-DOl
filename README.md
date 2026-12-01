@@ -330,3 +330,28 @@ Copia del proyecto open source [ariadng/metatrader-mcp-server](https://github.co
 
 ## 💼 Capital.com → Claude (carpeta `capital-mcp/`)
 Conector **de solo lectura** para ver tu cuenta de **Capital.com** desde Claude Desktop (saldo, posiciones, órdenes, historial y precios) usando la API oficial de Capital.com. **No necesita MetaTrader 5 ni Windows**: funciona en cualquier computadora con Claude Desktop. Instrucciones en [`capital-mcp/README.md`](./capital-mcp/README.md).
+
+## Skills de day trading instaladas (`.claude/skills/trader-*`)
+
+Copiadas de [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill)
+(commit `3d0f4ef`, licencia MIT en `.claude/skills/DAY_TRADER_LICENSE`). Son 11 skills
+(`/trader-scanner`, `/trader-news`, `/trader-entry`, `/trader-exit`, `/trader-timemachine`,
+`/trader-risk`, `/trader-budget`, `/trader-broker`, `/trader-alerts`, `/trader-analyst`,
+`/trader-pelosi`) pensadas para **acciones de EE. UU.** (Yahoo, 9:30–16:00 NY). Ninguna
+envía órdenes sola; `trader-broker` necesita un conector de bróker que aquí no está configurado.
+
+Para oro la más útil es la **Time Machine**. Cambio local: `timemachine.py` acepta símbolos
+de futuros como `GC=F` (el oro de COMEX en Yahoo; `XAUUSD=X` no existe allí).
+
+Como el oro se mueve sobre todo fuera de 9:30–16:00 (Asia, Londres), hay una versión de 24 h:
+`herramientas/gold_timemachine_24h.py`. Usa el mismo método (velas de 5m de la misma hora,
+60 días, seed 19), cubre la sesión completa de COMEX y simula una orden límite
+(llenado → cancelada si llega a TP1 antes → SL a entrada tras TP1). Los niveles van en spot
+y se convierten con `--base` (futuro − spot, ~+25 en dic-2026).
+
+```bash
+python3 herramientas/gold_timemachine_24h.py --side sell --entry 3628 --sl 3658 \
+    --tp1 3587.5 --tp2 3557 --base 25.3 --start "2026-12-01 12:45" --hours 23.25
+```
+
+Es una simulación con la volatilidad reciente, no una predicción, y no sabe de FVG/OB.
