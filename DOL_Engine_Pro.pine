@@ -1309,7 +1309,12 @@ recentBars = iPerf == "Fast" ? 40 : iPerf == "Balanced" ? 150 : 250
 sampleEv   = iPerf == "Fast" ? math.max(iSampleEvery, 30) : iSampleEvery
 inLearn  = last_bar_index - bar_index <= learnBars
 inRecent = last_bar_index - bar_index <= recentBars
-doScore  = inLearn and (inRecent or bar_index % sampleEv == 0 or armDir != 0 or (tDir != 0 and bar_index % 5 == 0))
+// Realtime: targets, drawings and HUD are recalculated once per CLOSED bar, not on every
+// price tick. Recomputing ~40 targets and redrawing ~40 objects on each tick is what made a
+// loop exceed TradingView's 500 ms limit on live charts.
+liveTick = barstate.isrealtime and not barstate.isconfirmed
+doScore  = not liveTick and inLearn and (inRecent or bar_index % sampleEv == 0 or armDir != 0 or (tDir != 0 and bar_index % 5 == 0))
+drawNow  = barstate.islastconfirmedhistory or (barstate.isrealtime and barstate.isconfirmed) or (barstate.islast and not barstate.isrealtime)
 tfAName = f_tfName(iTfA)
 tfBName = f_tfName(iTfB)
 var float sigHc = 0.0
@@ -2050,7 +2055,7 @@ f_hud(int r, string l, string v, color lc, color vc, color bg) =>
     table.cell(hud, 0, r, l, text_color = lc, text_halign = text.align_left, text_size = hudSize, bgcolor = bg, text_font_family = font.family_monospace)
     table.cell(hud, 1, r, v, text_color = vc, text_halign = text.align_right, text_size = hudSize, bgcolor = bg, text_font_family = font.family_monospace)
 
-if barstate.islast
+if drawNow
     while dLines.size() > 0
         dLines.pop().delete()
     while dLabels.size() > 0
