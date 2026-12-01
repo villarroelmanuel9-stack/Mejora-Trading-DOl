@@ -267,8 +267,20 @@ Estilo "terminal" oscuro y minimalista, con fuente monoespaciada:
 - Todos los colores se pueden cambiar en *Theme*.
 
 ## 🔔 Alertas
-`New DOL Target Active` · `DOL Target Swept` · `New iFVG Formed` · `BOS / CHoCH`
-Las alertas dinámicas usan `alert()` e incluyen tipo, nivel, puntuación y PoT.
+**Para que te avise cuando aparece un DOL con su PoT:** en TradingView, Alt + A → Condición **DOL Gold Pro** →
+**"Cualquier llamada a la función alert()"** → activa "Notificación en la app" → Crear. En los ajustes del
+indicador, grupo **🔔 Alertas**, eliges qué manda ese aviso:
+
+| Ajuste | Mensaje de ejemplo |
+|---|---|
+| Avisar: DOL nuevo (con PoT) · *solo si PoT AI ≥ %* | `🔔 XAUUSD · DOL nuevo ▼ EQL 15m @ 3557 · PoT AI 62% · Score 85/100 (6/9) · precio 3602` |
+| Avisar: señales COMPRA / VENTA | `🔔 XAUUSD · COMPRA @ 3590 · SL 3578 · TP 3625` |
+| Avisar: DOL alcanzado | `🔔 XAUUSD · DOL alcanzado: PDL` |
+
+Para recibir solo los DOL, deja activado únicamente el primero. La alerta guarda los ajustes del momento en
+que la creas: si los cambias, vuelve a crearla. También están las alertas fijas (`alertcondition`):
+*DOL ≥ threshold active*, *DOL target reached*, *BUY/SELL at DOL*, *Signal TP/SL/invalidated*, *DOL conflict*
+y *BOS / MSS* (con mensaje genérico, sin PoT).
 
 ## 🧭 Anti-repaint
 - La estructura, las zonas y los eventos solo se procesan en velas **cerradas** (`barstate.isconfirmed`).

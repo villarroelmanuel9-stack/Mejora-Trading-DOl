@@ -157,6 +157,13 @@ iVpBars  = input.int(240, "Volume Profile Lookback (chart bars)", minval = 60, m
 iShowImb = input.bool(false, "Mark Volume Imbalance Bars", group = grpF)
 iImbRvol = input.float(2.5, "Imbalance RVOL ≥", minval = 1.0, step = 0.1, group = grpF)
 
+grpAl = "🔔 Alertas (qué avisa 'Cualquier llamada a alert()')"
+iAlDol    = input.bool(true, "Avisar: DOL nuevo (con PoT)", group = grpAl)
+iAlMinPot = input.float(0.0, "   … solo si PoT AI ≥ %", minval = 0.0, maxval = 95.0, step = 5.0, group = grpAl,
+     tooltip = "0 = todo DOL nuevo que pase los filtros de calidad. Ej.: 60 = solo DOL con PoT AI de 60 % o más.")
+iAlSig    = input.bool(true, "Avisar: señales COMPRA / VENTA", group = grpAl)
+iAlHit    = input.bool(true, "Avisar: DOL alcanzado", group = grpAl)
+
 grpC = "🎨 Theme"
 cAcc  = input.color(#F0A830, "Accent (amber)", group = grpC)
 cBear = input.color(#E0705A, "Bearish", group = grpC)
@@ -2251,12 +2258,14 @@ alertcondition(evInval, "Signal invalidated",     "DOL Engine Pro · DOL flipped
 alertcondition(evConflict, "DOL conflict",        "DOL Engine Pro · opposite target is now more probable than the active DOL on {{ticker}}")
 alertcondition(evMS,    "BOS / MSS",              "DOL Engine Pro · structure break on {{ticker}}")
 
-if evNew and primI >= 0
+if iAlDol and evNew and primI >= 0
     Cand p = cs.get(primI)
-    alert("DOL Engine Pro · " + (p.dir == 1 ? "▲ " : "▼ ") + p.name + " " + p.tf + " @ " + str.tostring(f_edge(p), format.mintick) +
-         " · Score " + str.tostring(p.conv, "#") + "/100 (" + str.tostring(p.confs) + "/9) · PoT AI " + str.tostring(p.cpot, "#.0") + "%", alert.freq_once_per_bar_close)
-if evBuy or evSell
-    alert("DOL Engine Pro · " + (evSell ? "SELL" : "BUY") + " " + syminfo.ticker + " @ " + str.tostring(sigEntry, format.mintick) +
+    if p.cpot >= iAlMinPot
+        alert("🔔 " + syminfo.ticker + " · DOL nuevo " + (p.dir == 1 ? "▲ " : "▼ ") + p.name + " " + p.tf + " @ " + str.tostring(f_edge(p), format.mintick) +
+             " · PoT AI " + str.tostring(p.cpot, "#") + "% · Score " + str.tostring(p.conv, "#") + "/100 (" + str.tostring(p.confs) + "/9)" +
+             " · precio " + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)
+if iAlSig and (evBuy or evSell)
+    alert("🔔 " + syminfo.ticker + " · " + (evSell ? "VENTA" : "COMPRA") + " @ " + str.tostring(sigEntry, format.mintick) +
          " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick), alert.freq_once_per_bar_close)
-if evSwept
-    alert("DOL Engine Pro · target reached: " + sweptName + " on " + syminfo.ticker, alert.freq_once_per_bar_close)
+if iAlHit and evSwept
+    alert("🔔 " + syminfo.ticker + " · DOL alcanzado: " + sweptName, alert.freq_once_per_bar_close)
