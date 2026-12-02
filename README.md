@@ -266,29 +266,22 @@ Estilo "terminal" oscuro y minimalista, con fuente monoespaciada:
 - Las zonas tocadas se atenúan; las invertidas (iFVG/BRK) tienen borde discontinuo.
 - Todos los colores se pueden cambiar en *Theme*.
 
-## 📈 Gold Macro (indicador aparte: bonos, Fed y riesgo)
-`Gold_Macro.pine` (guardado en TradingView como **"Gold Macro"**) resume los motores macro del oro en una
-puntuación de **−100 a +100** (positiva = empuja el oro al alza), en un panel aparte para no ensuciar el gráfico:
+## 📈 Macro dentro del indicador: bonos, Fed y riesgo
+En el grupo **💵 DXY · Yields · Risk** (activado por defecto con *Use Macro*), DOL Gold Pro calcula una
+puntuación macro del oro de **−100 a +100** (positiva = empuja el oro al alza) y la mezcla con el DXY
+(60 % DXY · 40 % macro). Esa mezcla entra en la puntuación, en la 9.ª confirmación y en el aprendizaje del PoT AI.
 
 | Componente | Fuente (tiempo real) | Lectura |
 |---|---|---|
 | Bono a 2 años (45 %) | `TVC:US02Y` | Rendimiento ▲ → oro ▼. Pierde peso si la correlación oro-bono se vuelve positiva. |
-| Golpe de tipos | `TVC:US02Y` | ≥ 5 pb en ~5 min (NFP, CPI, Fed) → franja de color y alerta. DOL Gold Pro no da señales durante 15 min. |
+| Golpe de tipos | `TVC:US02Y` | ≥ 5 pb en ~5 min (NFP, CPI, Fed): no hay señales durante 15 min (*Block Signals During a Rates Shock*) y salta la alerta. |
 | Fed (15 %) | `TVC:US03MY` | Cambio del día en la letra a 3 meses: sube = Fed más dura → oro ▼. (`CBOT:ZQ1!` no está autorizado sin datos de CME.) |
-| Riesgo (40 %) | `TVC:VIX` + `OANDA:SPX500USD` | VIX ▲ y bolsa ▼ = huida al refugio → oro ▲. Si el oro cae a la vez se marca **liquidación** y no cuenta. |
+| Riesgo (40 %) | `TVC:VIX` + `OANDA:SPX500USD` | VIX ▲ y bolsa ▼ = huida al refugio → oro ▲. Si el oro cae a la vez se marca **liquidation** y no cuenta. |
 
-`CBOE:VIX`, `ES1!` y `SPX` van 10–15 min tarde en TradingView, por eso se usan `TVC:VIX` y el CFD del S&P.
-Cada fuente que no tenga dato reciente (por ejemplo el VIX de noche) deja de contar sola.
-
-**Conectarlo a DOL Gold Pro:** añade los dos indicadores al gráfico → ajustes de DOL Gold Pro →
-grupo *DXY · US10Y* → **Gold Macro link**: elige *Gold Macro: Link → DOL Gold Pro* → activa
-**Use Gold Macro**. Desde ahí la dirección del DXY se mezcla con el macro (60 % DXY · 40 % macro) en la
-puntuación, en la 9.ª confirmación y en el aprendizaje del PoT AI; la fila *DXY · Macro* del HUD muestra
-`M ▲/▼/⚡`, y durante un golpe de tipos no salen señales (*Block Signals During a Rates Shock*).
-Si la fila dice *⚠ Macro · pick 'Link → DOL Gold Pro'*, falta elegir la fuente.
-
-Alertas de Gold Macro: *Golpe de tipos (2Y)* (o "Cualquier llamada a alert()", con el tamaño del salto),
-*Macro fuerte → oro ▲* y *Macro fuerte → oro ▼* (puntuación más allá de ±50).
+`CBOE:VIX`, `ES1!` y `SPX` van 10–15 min tarde en TradingView; por eso se usan `TVC:VIX` y el CFD del S&P.
+Una fuente sin dato reciente (por ejemplo el VIX de noche) deja de contar sola. No dibuja nada nuevo:
+la fila **DXY · Macro** del HUD muestra `M ▲/▼/⚡` con la puntuación, y la etiqueta del DOL detalla
+2Y, Fed, VIX y S&P. Alerta: *Avisar: golpe de tipos* (grupo 🔔 Alertas) o la condición fija *Rates shock (2Y)*.
 
 ## 🔔 Alertas
 **Para que te avise cuando aparece un DOL con su PoT:** en TradingView, Alt + A → Condición **DOL Gold Pro** →

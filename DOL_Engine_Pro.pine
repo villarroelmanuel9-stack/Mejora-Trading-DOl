@@ -18,7 +18,7 @@ indicator("DOL Engine Pro · Gold (XAUUSD)", shorttitle = "DOL Gold Pro", overla
      max_boxes_count = 100, max_lines_count = 200, max_labels_count = 200, max_bars_back = 500, calc_bars_count = 6000)
 
 // ─────────────────────────────────────────────────────────────── INPUTS ─────
-grpDx = "💵 DXY · US10Y (gold drivers)"
+grpDx = "💵 DXY · Yields · Risk (gold drivers)"
 iUseDxy  = input.bool(true, "Use DXY (US Dollar Index)", group = grpDx,
      tooltip = "Gold usually moves opposite to the dollar. The DXY only counts while the live gold-DXY correlation is negative (the relationship can break in risk-off markets).")
 iDxySym  = input.symbol("TVC:DXY", "DXY Symbol", group = grpDx, tooltip = "Real-time alternatives: CAPITALCOM:DXY, ICEUS:DX1! (needs data subscription).")
@@ -30,9 +30,15 @@ iUseY    = input.bool(false, "Use US 10Y Yield (extra data feed)", group = grpDx
 iYSym    = input.symbol("TVC:US10Y", "US10Y Symbol", group = grpDx)
 iUseFix  = input.bool(false, "Block Signals at LBMA Gold Auctions (±5 min)", group = grpDx,
      tooltip = "LBMA Gold Price auctions: 10:30 and 15:00 London time.")
-iUseMacro   = input.bool(false, "Use Gold Macro (2Y · Fed · VIX/S&P)", group = grpDx,
-     tooltip = "1) Add the 'Gold Macro' indicator to this chart. 2) In 'Gold Macro link' below pick its 'Link → DOL Gold Pro' series. 3) Turn this on. The macro score is blended with the DXY (60 % DXY · 40 % macro) and rates shocks can block new signals.")
-iMacroSrc   = input.source(close, "   Gold Macro link", group = grpDx)
+iUseMacro   = input.bool(true, "Use Macro: 2Y Yield · Fed · VIX / S&P 500", group = grpDx,
+     tooltip = "Built-in macro score for gold (−100…+100): 2Y yield 45 % (yields ▲ → gold ▼), Fed via the 3-month bill 15 %, risk 40 % (VIX ▲ and stocks ▼ → safe-haven bid; ignored when gold falls too = liquidation). Blended with the DXY 60/40. All default feeds are real-time on TradingView.")
+i2ySym      = input.symbol("TVC:US02Y", "   2Y Yield", group = grpDx)
+iFedSym     = input.symbol("TVC:US03MY", "   Fed (3-month bill)", group = grpDx, tooltip = "CBOT:ZQ1! (Fed Funds futures) needs the CME data package.")
+iVixSym     = input.symbol("TVC:VIX", "   VIX", group = grpDx, tooltip = "TVC:VIX is real-time; CBOE:VIX is 15 min delayed.")
+iSpxSym     = input.symbol("OANDA:SPX500USD", "   S&P 500", group = grpDx, tooltip = "Real-time CFD that trades ~24 h (ES1! and SPX are 10 min delayed).")
+iShockBp    = input.float(5.0, "   Rates Shock: 2Y ≥ bp in ~5 min", minval = 1.0, step = 0.5, group = grpDx,
+     tooltip = "A jump like this usually comes from a data release (NFP, CPI) or the Fed.")
+iShockMin   = input.int(15, "   Rates Shock Duration (min)", minval = 1, maxval = 240, group = grpDx)
 iMacroBlock = input.bool(true, "   Block Signals During a Rates Shock", group = grpDx)
 
 grpP = "⚡ Performance"
@@ -167,6 +173,7 @@ iAlMinPot = input.float(0.0, "   … solo si PoT AI ≥ %", minval = 0.0, maxval
      tooltip = "0 = todo DOL nuevo que pase los filtros de calidad. Ej.: 60 = solo DOL con PoT AI de 60 % o más.")
 iAlSig    = input.bool(true, "Avisar: señales COMPRA / VENTA", group = grpAl)
 iAlHit    = input.bool(true, "Avisar: DOL alcanzado", group = grpAl)
+iAlShock  = input.bool(true, "Avisar: golpe de tipos (bono 2 años)", group = grpAl)
 
 grpC = "🎨 Theme"
 cAcc  = input.color(#F0A830, "Accent (amber)", group = grpC)
@@ -863,11 +870,69 @@ dxTrend = nz(dxC) > nz(ta.ema(nz(dxC), 200)) ? 1.0 : -1.0
 // implied gold direction (−1…+1) weighted by the inverse correlation
 dxyScore = dxOk ? -(0.6 * dxMom + 0.4 * dxTrend) * math.max(0.0, math.min(1.0, -dxCorr / 0.5)) : 0.0
 yScore   = yOk ? -yMom * math.max(0.0, math.min(1.0, -yCorr / 0.5)) : 0.0
-// Gold Macro link (separate indicator): score −1…+1, +3 while a rates shock is active; anything else = not linked
-float macRaw   = iUseMacro ? iMacroSrc : na
-bool  macOk    = iUseMacro and not na(macRaw) and math.abs(macRaw) <= 4.5
-bool  macShock = macOk and macRaw > 1.5
-float macScore = macOk ? math.max(-1.0, math.min(1.0, macShock ? macRaw - 3.0 : macRaw)) : 0.0
+// ── Macro: 2Y yield · Fed (3-month bill) · VIX / S&P 500 (real-time feeds, loaded only when used) ──
+float mY2   = na
+int   mY2T  = na
+float mY2P  = na
+float mFed  = na
+int   mFedT = na
+float mFedP = na
+float mVx   = na
+int   mVxT  = na
+float mSp   = na
+int   mSpT  = na
+if iUseMacro
+    [my2c_, my2t_] = request.security(i2ySym, timeframe.period, [close, time], ignore_invalid_symbol = true)
+    mY2  := my2c_
+    mY2T := my2t_
+    mY2P := request.security(i2ySym, "D", close[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+    [mfc_, mft_] = request.security(iFedSym, timeframe.period, [close, time], ignore_invalid_symbol = true)
+    mFed  := mfc_
+    mFedT := mft_
+    mFedP := request.security(iFedSym, "D", close[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+    [mvc_, mvt_] = request.security(iVixSym, timeframe.period, [close, time], ignore_invalid_symbol = true)
+    mVx  := mvc_
+    mVxT := mvt_
+    [msc_, mst_] = request.security(iSpxSym, timeframe.period, [close, time], ignore_invalid_symbol = true)
+    mSp  := msc_
+    mSpT := mst_
+mTfSec  = timeframe.in_seconds()
+mLiveMs = math.max(5 * mTfSec, 300) * 1000                 // a feed counts only if its bar is ≤ 5 bars old (min 5 min)
+mN5     = math.max(1, math.round(300.0 / mTfSec))          // bars in ~5 minutes
+mNShock = math.max(1, math.round(iShockMin * 60.0 / mTfSec))
+mY2v    = fixnan(mY2)
+mVxv    = fixnan(mVx)
+mSpv    = fixnan(mSp)
+mY2Ok   = iUseMacro and not na(mY2T) and time - mY2T <= mLiveMs
+mFedOk  = iUseMacro and not na(mFedT) and time - mFedT <= 90 * 60000 and not na(mFed) and not na(mFedP)
+mVxOk   = iUseMacro and not na(mVxT) and time - mVxT <= mLiveMs
+mSpOk   = iUseMacro and not na(mSpT) and time - mSpT <= mLiveMs
+// rates: 2Y yield up → gold down (loses weight if the gold-yield correlation turns positive)
+mY2z    = nz(f_momZ(nz(mY2v), iDxyLen))
+mY2Corr = nz(ta.correlation(gRet, nz(mY2v - mY2v[1]), iCorrLen))
+mRateS  = mY2Ok ? -mY2z * (mY2Corr <= 0.0 ? 1.0 : math.max(0.0, 1.0 - mY2Corr / 0.3)) : 0.0
+mY2Day  = not na(mY2v) and not na(mY2P) ? (mY2v - mY2P) * 100.0 : 0.0          // bp today
+mDy5    = not na(mY2v) and not na(mY2v[mN5]) ? (mY2v - mY2v[mN5]) * 100.0 : 0.0  // bp in ~5 min
+var int mShockBar = na
+var int mShockDir = 0
+if mY2Ok and math.abs(mDy5) >= iShockBp
+    mShockBar := bar_index
+    mShockDir := mDy5 > 0 ? -1 : 1                          // implied gold direction
+mInShock    = not na(mShockBar) and bar_index - mShockBar <= mNShock
+mShockStart = mInShock and not mInShock[1]
+// Fed: today's change in the 3-month bill (up = more hawkish → gold down)
+mFedBp  = mFedOk ? (mFed - mFedP) * 100.0 : 0.0
+mFedS   = mFedOk ? -math.max(-1.0, math.min(1.0, mFedBp / 5.0)) : 0.0
+// risk: VIX up and stocks down = safe-haven bid; ignored when gold falls too (liquidation)
+mVxZ     = nz(f_momZ(nz(mVxv), iDxyLen))
+mSpZ     = nz(f_momZ(nz(mSpv), iDxyLen))
+mGZ      = nz(f_momZ(close, iDxyLen))
+mRiskOff = mVxOk or mSpOk ? math.max(-1.0, math.min(1.0, ((mVxOk ? mVxZ : 0.0) - (mSpOk ? mSpZ : 0.0)) / (mVxOk and mSpOk ? 1.5 : 1.0))) : 0.0
+mLiq     = mRiskOff > 0.5 and mGZ < -0.5
+mRiskS   = mLiq ? 0.0 : mRiskOff
+bool  macOk    = mY2Ok or mFedOk or mVxOk or mSpOk
+bool  macShock = iUseMacro and mInShock
+float macScore = macOk ? math.max(-1.0, math.min(1.0, (mY2Ok ? 0.45 * mRateS : 0.0) + (mFedOk ? 0.15 * mFedS : 0.0) + (mVxOk or mSpOk ? 0.40 * mRiskS : 0.0))) : 0.0
 drvOk    = dxOk or macOk
 drvScore = dxOk and macOk ? 0.6 * dxyScore + 0.4 * macScore : dxOk ? dxyScore : macScore
 // inverse SMT with the DXY: gold makes a new high but the DXY does not make a new low (and vice versa)
@@ -2060,6 +2125,9 @@ f_tip(Cand c) =>
     t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
     t += "\n" + f_ck(c.irlA) + (irlPhase == 1 ? " ERL→IRL  " : irlPhase == -1 ? " IRL→ERL  " : " IRL/ERL  ") + f_ck(c.asA) + " Asia Judas  " + f_ck(c.fixA) + " LBMA fix  " + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
     t += "\n" + f_ck(c.dxyA) + (macOk ? " DXY+Macro" + (macShock ? " ⚡" : "") + " (ρ " : " DXY (ρ ") + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
+    t += macOk ? "\n" + f_ck(macScore * c.dir) + " Macro " + str.tostring(100 * macScore, "#") + (macShock ? " ⚡ rates shock" : "") +
+         "  · 2Y " + (mY2Ok ? (mY2Day > 0 ? "+" : "") + str.tostring(mY2Day, "#.0") + "bp" : "—") + "  · Fed " + (mFedOk ? (mFedBp > 0 ? "+" : "") + str.tostring(mFedBp, "#.0") + "bp" : "—") +
+         "  · VIX " + (mVxOk ? str.tostring(mVxv, "#.0") : "—") + "  · S&P " + (mSpOk ? (mSpZ >= 0.2 ? "▲" : mSpZ <= -0.2 ? "▼" : "◆") : "—") + (mLiq ? "  · liquidation" : "") : ""
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
     t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")
     t
@@ -2186,11 +2254,9 @@ if drawNow
             Cand oc = cs.get(oppI)
             f_hud(5, "⚠ CONFLICT", (oc.dir == 1 ? "↑ " : "↓ ") + oc.name + " " + oc.tf + " " + str.tostring(oc.cpot, "#") + "%", cBear, cBear, cRow)
         else
-            if iUseMacro and not macOk
-                f_hud(5, "⚠ Macro", "pick 'Link → DOL Gold Pro'", cBear, cBear, cBg)
-            else if drvOk
+            if drvOk
                 string dxTxt = (dxOk ? (dxMom > 0.1 ? "▲ " : dxMom < -0.1 ? "▼ " : "◆ ") + "ρ " + str.tostring(dxCorr, "#.00") : "—") +
-                     (macOk ? "  M " + (macShock ? "⚡" : macScore >= 0.2 ? "▲" : macScore <= -0.2 ? "▼" : "◆") : "") +
+                     (macOk ? "  M " + (macShock ? "⚡" : macScore >= 0.2 ? "▲" : macScore <= -0.2 ? "▼" : "◆") + str.tostring(100 * macScore, "#") : "") +
                      "  → gold " + (drvScore >= 0.2 ? "▲" : drvScore <= -0.2 ? "▼" : "◆")
                 f_hud(5, macOk ? "DXY · Macro" : "DXY", dxTxt, cMute, drvScore >= 0.2 ? cAcc : drvScore <= -0.2 ? cBear : cMute, cBg)
             else
@@ -2273,6 +2339,7 @@ alertcondition(evSL,    "Signal SL hit",          "DOL Engine Pro · signal stop
 alertcondition(evInval, "Signal invalidated",     "DOL Engine Pro · DOL flipped against the open signal on {{ticker}}")
 alertcondition(evConflict, "DOL conflict",        "DOL Engine Pro · opposite target is now more probable than the active DOL on {{ticker}}")
 alertcondition(evMS,    "BOS / MSS",              "DOL Engine Pro · structure break on {{ticker}}")
+alertcondition(mShockStart, "Rates shock (2Y)",    "DOL Engine Pro · rates shock in the 2Y yield on {{ticker}}")
 
 if iAlDol and evNew and primI >= 0
     Cand p = cs.get(primI)
@@ -2283,5 +2350,8 @@ if iAlDol and evNew and primI >= 0
 if iAlSig and (evBuy or evSell)
     alert("🔔 " + syminfo.ticker + " · " + (evSell ? "VENTA" : "COMPRA") + " @ " + str.tostring(sigEntry, format.mintick) +
          " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick), alert.freq_once_per_bar_close)
+if iAlShock and mShockStart
+    alert("🔔 " + syminfo.ticker + " · golpe de tipos: 2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → oro " +
+         (mShockDir == 1 ? "▲" : "▼") + " · no perseguir: esperar la barrida", alert.freq_once_per_bar_close)
 if iAlHit and evSwept
     alert("🔔 " + syminfo.ticker + " · DOL alcanzado: " + sweptName, alert.freq_once_per_bar_close)
