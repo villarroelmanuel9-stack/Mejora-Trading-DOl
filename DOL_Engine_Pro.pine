@@ -95,14 +95,30 @@ iOffset     = input.int(30, "Right Offset (bars)", minval = 5, maxval = 200, gro
 grpX = "🎯 Entry Signals (at DOL)"
 iShowSig  = input.bool(true, "Show BUY / SELL at DOL", group = grpX,
      tooltip = "After a DOL is swept, BUY only if the new active DOL is ABOVE, SELL only if it is BELOW. TP = active DOL. The signal disappears when the DOL is touched, SL is hit or the DOL flips against it.")
-iSigMode  = input.string("Rejection + MSS", "Confirmation", options = ["Rejection", "Rejection + Displacement", "Rejection + MSS"], group = grpX,
-     tooltip = "Rejection: close back through the DOL level. Displacement: also a strong body (≥ 0.5 × chart ATR). MSS: also a close beyond the last 1m swing (market structure shift) — safest.")
+iSigMode  = input.string("Rejection + MSS", "Confirmation", options = ["Rejection", "Rejection + Displacement", "Rejection + MSS", "Rejection + IFVG", "Rejection + MSS or IFVG"], group = grpX,
+     tooltip = "Rejection: close back through the DOL level. Displacement: also a strong body (≥ 0.5 × chart ATR). MSS: also a close beyond the last 1m swing (market structure shift) — safest. IFVG: also a close through the last opposite 1m FVG of the sweep leg (inverse FVG). MSS or IFVG: either one.")
 iMssLen   = input.int(2, "MSS Swing Length (1m)", minval = 1, maxval = 10, group = grpX)
 iSigBars  = input.int(20, "Bars to Confirm After Sweep", minval = 1, maxval = 100, group = grpX)
 iMinRR    = input.float(1.5, "Min RR to Signal", minval = 0.0, step = 0.25, group = grpX)
 iSlBuf    = input.float(0.10, "SL Buffer (× Engine B ATR)", minval = 0.0, step = 0.05, group = grpX)
 iRR       = input.float(2.0, "Fallback TP (R multiple)", minval = 0.5, step = 0.5, group = grpX)
 iSigLines = input.bool(true, "Show Entry / SL / TP", group = grpX)
+
+// Concepts studied in the LuxAlgo Library (luxalgo.com/library: "Sweeps & IFVGs",
+// "Displacement Sweep Reversal", "Multi-Day Volume Profile VWAP", "Anchored VWAP").
+// Own implementation written for this indicator — no LuxAlgo code is copied.
+grpLx = "🧩 IFVG · VWAP (LuxAlgo concepts)"
+iIfvgMin   = input.float(0.25, "IFVG: Min 1m FVG Size (× chart ATR)", minval = 0.0, step = 0.05, group = grpLx,
+     tooltip = "Inverse FVG: an FVG of the sweep leg (against the trade) that price closes back through. It flips into support / resistance and confirms the reversal.")
+iIfvgLook  = input.int(30, "IFVG: FVG Formed Up To N Bars Before the Sweep", minval = 0, maxval = 200, group = grpLx)
+iShowIfvg  = input.bool(true, "IFVG: Draw the Zone of the Signal", group = grpLx)
+iShowVwap  = input.bool(true, "Session VWAP", group = grpLx,
+     tooltip = "Volume-weighted average price of the day: the fair price of the session. Uses the chart volume (tick volume on CFDs).")
+iVwapAnch  = input.string("Trading day (18:00 NY)", "   VWAP Anchor", options = ["Trading day (18:00 NY)", "NY midnight"], group = grpLx)
+iVwapBands = input.bool(false, "   VWAP ±σ Bands", group = grpLx)
+iVwapMult  = input.float(2.0, "   Band Width (σ)", minval = 0.5, step = 0.5, group = grpLx)
+iVwapFilt  = input.bool(false, "   Filter: BUY below VWAP · SELL above", group = grpLx,
+     tooltip = "Off by default. On: a BUY needs the entry at or below the VWAP (discount of the day), a SELL at or above (premium).")
 
 grpSF = "🛡 Safety Filters (no extra drawings)"
 iUseKZ   = input.bool(true, "Signals only inside Killzones", group = grpSF)
@@ -1905,6 +1921,32 @@ if barstate.isconfirmed and countOn
             acL.push(primLvl)
             acD.push(primDir)
 
+// ──────────────────────────────────── IFVG + SESSION VWAP (LuxAlgo concepts) ─
+// last 1m FVG of each side (own code): a BUY after a sell-side sweep is confirmed
+// when price closes above the last BEARISH FVG of the drop (it inverts); a SELL
+// when it closes below the last BULLISH FVG of the rally.
+var float ifBeT = na
+var float ifBeB = na
+var int   ifBeX = na
+var float ifBuT = na
+var float ifBuB = na
+var int   ifBuX = na
+if barstate.isconfirmed
+    if high < low[2] and low[2] - high >= iIfvgMin * atrC
+        ifBeT := low[2]
+        ifBeB := high
+        ifBeX := bar_index - 1
+    if low > high[2] and low - high[2] >= iIfvgMin * atrC
+        ifBuT := low
+        ifBuB := high[2]
+        ifBuX := bar_index - 1
+
+vwAnchor = iVwapAnch == "NY midnight" ? newNyDay : timeframe.change("D")
+[vwMid, vwUp, vwDn] = ta.vwap(hlc3, vwAnchor, iVwapMult)
+plot(iShowVwap ? vwMid : na, "Session VWAP", color = color.new(cMute, 25), linewidth = 1, style = plot.style_linebr)
+plot(iShowVwap and iVwapBands ? vwUp : na, "VWAP +σ", color = color.new(cMute, 60), linewidth = 1, style = plot.style_linebr)
+plot(iShowVwap and iVwapBands ? vwDn : na, "VWAP −σ", color = color.new(cMute, 60), linewidth = 1, style = plot.style_linebr)
+
 // ─────────────────────────────────────────── ENTRY SIGNALS AT THE DOL ───────
 // Self-consistent logic:
 //   1. A DOL is reached (liquidity swept) → setup is armed in the opposite way.
@@ -1934,6 +1976,7 @@ var label  tLtL   = na
 var bool   tShown = false
 var int    tStars = 0
 var float  tRisk  = na
+var box    tIf    = na
 
 bool  evBuy   = false
 bool  evSell  = false
@@ -1958,6 +2001,7 @@ f_clearTrade() =>
     line.delete(tLt)
     label.delete(tLsL)
     label.delete(tLtL)
+    box.delete(tIf)
     true
 
 if iShowSig and barstate.isconfirmed and inLearn
@@ -1984,6 +2028,7 @@ if iShowSig and barstate.isconfirmed and inLearn
             tLt  := na
             tLsL := na
             tLtL := na
+            tIf  := na
             tDir := 0
         else
             // TP follows the active DOL while it keeps the trade direction
@@ -2000,6 +2045,8 @@ if iShowSig and barstate.isconfirmed and inLearn
                 tLt.set_x2(bar_index + 10)
                 tLsL.set_x(bar_index + 10)
                 tLtL.set_x(bar_index + 10)
+            if not na(tIf)
+                tIf.set_right(bar_index + 10)
 
     // ── arm after a DOL sweep
     if evSwept
@@ -2021,7 +2068,11 @@ if iShowSig and barstate.isconfirmed and inLearn
         armSmt := armSmt or (armDir == -1 ? smtBearAny : smtBullAny)
         bool dispOk = math.abs(close - open) >= 0.5 * atrChart
         bool mssOk  = na(armMss) ? true : armDir == -1 ? close < armMss : close > armMss
-        bool modeOk = iSigMode == "Rejection" ? true : iSigMode == "Rejection + Displacement" ? dispOk : mssOk
+        bool ifvgOk = armDir == 1 ? not na(ifBeT) and ifBeX >= armBar - iIfvgLook and close > ifBeT :
+                                     not na(ifBuB) and ifBuX >= armBar - iIfvgLook and close < ifBuB
+        bool modeOk = iSigMode == "Rejection" ? true : iSigMode == "Rejection + Displacement" ? dispOk :
+                      iSigMode == "Rejection + IFVG" ? ifvgOk : iSigMode == "Rejection + MSS or IFVG" ? mssOk or ifvgOk : mssOk
+        bool vwOk   = not iVwapFilt or na(vwMid) or (armDir == 1 ? close <= vwMid : close >= vwMid)
         bool kzOk   = not iUseKZ or inKZ
         bool newsOk = (not iUseNews or not inNews) and not newsNow and not inClose
         bool pdOk   = not iUsePD or armPD
@@ -2036,7 +2087,7 @@ if iShowSig and barstate.isconfirmed and inLearn
         float risk  = math.abs(close - slP)
         float rr    = risk > 0 and not na(activeLvl) ? math.abs(activeLvl - close) / risk : 0.0
         bool rrOk   = rr >= iMinRR
-        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and dxyOk and macroOk and fixOk and not conflict
+        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and dxyOk and macroOk and fixOk and vwOk and not conflict
             bool sell = armDir == -1
             tDir   := armDir
             tEntry := close
@@ -2058,7 +2109,8 @@ if iShowSig and barstate.isconfirmed and inLearn
             string hist = nCfg >= iMinSigSamp ? " · " + str.tostring(100.0 * gW.get(safety) / nCfg, "#") + "% hist" : ""
             float  pTP = f_p2b(math.abs(activeLvl - close), risk, armDir)
             string txt = (sell ? "▼ SELL" : "▲ BUY") + "\n" + armName + " → " + cs.get(primI).name + " · RR " + str.tostring(rr, "#.0") +
-                 " · ★" + str.tostring(safety) + "/5" + hist + "\nTP before SL ≈ " + str.tostring(pTP, "#") + "%"
+                 " · ★" + str.tostring(safety) + "/5" + hist + "\nTP before SL ≈ " + str.tostring(pTP, "#") + "%" +
+                 (ifvgOk ? " · IFVG ✔" : "") + (na(vwMid) ? "" : (armDir == 1 ? close <= vwMid : close >= vwMid) ? " · VWAP ✔" : " · VWAP ✖")
             if tShown
                 tLbl := label.new(bar_index, sell ? high : low, txt, style = sell ? label.style_label_down : label.style_label_up,
                      color = cAcc, textcolor = #0B0A07, size = size.small, text_font_family = font.family_monospace)
@@ -2071,6 +2123,11 @@ if iShowSig and barstate.isconfirmed and inLearn
                      textcolor = color.new(cBear, 10), size = size.tiny, text_font_family = font.family_monospace)
                 tLtL := label.new(x2, tTP, "TP · DOL " + str.tostring(tTP, format.mintick), style = label.style_label_left, color = CLEAR,
                      textcolor = cAcc, size = size.tiny, text_font_family = font.family_monospace)
+                if iShowIfvg and ifvgOk
+                    float zT = sell ? ifBuT : ifBeT
+                    float zB = sell ? ifBuB : ifBeB
+                    tIf := box.new(sell ? ifBuX : ifBeX, zT, x2, zB, border_color = color.new(cAcc, 55), bgcolor = color.new(cAcc, 88),
+                         text = "IFVG", text_size = size.tiny, text_color = color.new(cAcc, 30), text_halign = text.align_right)
             armDir := 0
         else if bar_index - armBar >= iSigBars or (armDir == -1 and close > armExt) or (armDir == 1 and close < armExt)
             armDir := 0
@@ -2349,7 +2406,8 @@ if iAlDol and evNew and primI >= 0
              " · precio " + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)
 if iAlSig and (evBuy or evSell)
     alert("🔔 " + syminfo.ticker + " · " + (evSell ? "VENTA" : "COMPRA") + " @ " + str.tostring(sigEntry, format.mintick) +
-         " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick), alert.freq_once_per_bar_close)
+         " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick) +
+         (na(vwMid) ? "" : " · VWAP " + str.tostring(vwMid, format.mintick)), alert.freq_once_per_bar_close)
 if iAlShock and mShockStart
     alert("🔔 " + syminfo.ticker + " · golpe de tipos: 2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → oro " +
          (mShockDir == 1 ? "▲" : "▼") + " · no perseguir: esperar la barrida", alert.freq_once_per_bar_close)

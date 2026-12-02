@@ -299,6 +299,32 @@ que la creas: si los cambias, vuelve a crearla. También están las alertas fija
 *DOL ≥ threshold active*, *DOL target reached*, *BUY/SELL at DOL*, *Signal TP/SL/invalidated*, *DOL conflict*
 y *BOS / MSS* (con mensaje genérico, sin PoT).
 
+## 🧩 Lo aprendido de la biblioteca de LuxAlgo
+
+Revisé [luxalgo.com/library](https://www.luxalgo.com/library/), que tiene 855 indicadores, sobre todo las categorías SMC/ICT, Structure, Levels y Time & Sessions. **No copié código de LuxAlgo.** Sus condiciones de uso no permiten copiar ni modificar sus scripts sin permiso por escrito, así que tomé las ideas y las programé desde cero.
+
+**Lo que el indicador ya tenía:**
+
+| Concepto de LuxAlgo | En DOL Engine Pro |
+|---|---|
+| Smart Money Concepts (BOS/CHoCH, OB, EQH/EQL, FVG, premium/discount) | Motores de 1H y 15m, BOS/MSS y el filtro de premium/discount |
+| Buyside & Sellside Liquidity | Niveles de liquidez y DOL |
+| Breaker Blocks | Zonas *Breakers* |
+| Asia Sweep Reversals / AMD | *Asia Judas* y las barridas de sesión |
+| CHoCH Sweep / MSS Sweeps / Displacement Sweep Reversal | Señales tras barrer el DOL, con confirmación de Rechazo, Desplazamiento o MSS |
+| Volume Profile (POC, LVN) | Order Flow y perfil de volumen |
+
+**Lo nuevo (grupo 🧩 IFVG · VWAP):**
+
+- **IFVG (FVG invertido)**, idea de *Sweeps & IFVGs*. Después de barrer liquidez, el último FVG de la caída (en una compra) o de la subida (en una venta) que el precio cruza al cerrar se invierte y confirma el giro.
+  - Hay dos modos nuevos de confirmación: `Rejection + IFVG` y `Rejection + MSS or IFVG`. El modo por defecto sigue siendo `Rejection + MSS`.
+  - La señal dibuja la zona IFVG que la confirmó, y la borra al cerrarse la señal.
+- **VWAP de la sesión**, idea de *Multi-Day Volume Profile VWAP* y *Anchored VWAP*. Es una línea fina: el precio justo del día.
+  - Se ancla al día de trading (18:00 NY) o a la medianoche de NY.
+  - Las bandas ±σ son opcionales.
+  - Hay un filtro opcional: comprar solo bajo el VWAP y vender solo sobre él.
+  - La etiqueta de la señal muestra `VWAP ✔/✖` y la alerta incluye el VWAP.
+
 ## 🧭 Anti-repaint
 - La estructura, las zonas y los eventos solo se procesan en velas **cerradas** (`barstate.isconfirmed`).
 - Los datos HTF se piden con `[1]` + `lookahead_on`, el patrón estándar sin repintado.
