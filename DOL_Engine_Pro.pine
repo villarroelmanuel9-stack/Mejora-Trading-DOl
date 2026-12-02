@@ -12,30 +12,38 @@
 //
 //  Structural data comes from CLOSED higher-timeframe candles ([1] + lookahead)
 //  → levels do not repaint. The active target / HUD update live.
+//  Asset profiles (auto-detected): Gold (XAUUSD / GC), Nasdaq 100 (NQ / NAS100 /
+//  US100) and Bitcoin (BTC). Each profile sets its own drivers, SMT pair,
+//  killzones, opening range, daily close, expiries and blocked windows.
 //  Educational tool — not financial advice.
 // ════════════════════════════════════════════════════════════════════════════
-indicator("DOL Engine Pro · Gold (XAUUSD)", shorttitle = "DOL Gold Pro", overlay = true,
+indicator("DOL Engine Pro · Gold · Nasdaq · Bitcoin", shorttitle = "DOL Pro", overlay = true,
      max_boxes_count = 100, max_lines_count = 200, max_labels_count = 200, max_bars_back = 500, calc_bars_count = 6000)
 
 // ─────────────────────────────────────────────────────────────── INPUTS ─────
-grpDx = "💵 DXY · Yields · Risk (gold drivers)"
+grpDx = "💵 Drivers: DXY · Yields · Risk (per asset)"
 iUseDxy  = input.bool(true, "Use DXY (US Dollar Index)", group = grpDx,
      tooltip = "Gold usually moves opposite to the dollar. The DXY only counts while the live gold-DXY correlation is negative (the relationship can break in risk-off markets).")
 iDxySym  = input.symbol("TVC:DXY", "DXY Symbol", group = grpDx, tooltip = "Real-time alternatives: CAPITALCOM:DXY, ICEUS:DX1! (needs data subscription).")
 iDxyLen  = input.int(15, "DXY Momentum (bars)", minval = 3, maxval = 120, group = grpDx)
 iCorrLen = input.int(60, "Correlation Window (bars)", minval = 20, maxval = 300, group = grpDx)
 iDxyBlock = input.bool(true, "Block Signals Against a Strong DXY Move", group = grpDx)
-iUseY    = input.bool(false, "Use US 10Y Yield (extra data feed)", group = grpDx,
-     tooltip = "Rising yields raise the opportunity cost of gold. Weighted by the live gold-yield correlation; the link weakened in 2024-2026, so the AI decides how much it matters.")
+iUseYs   = input.string("Auto", "Use US 10Y Yield (extra data feed)", options = ["Auto", "On", "Off"], group = grpDx,
+     tooltip = "Auto: on for Nasdaq and Bitcoin (long-duration assets: yields ▲ → price ▼), off for gold. Weighted by the live correlation, so the AI decides how much it matters.")
 iYSym    = input.symbol("TVC:US10Y", "US10Y Symbol", group = grpDx)
-iUseFix  = input.bool(false, "Block Signals at LBMA Gold Auctions (±5 min)", group = grpDx,
+iUseFix  = input.bool(false, "Gold: Block Signals at LBMA Auctions (±5 min)", group = grpDx,
      tooltip = "LBMA Gold Price auctions: 10:30 and 15:00 London time.")
 iUseMacro   = input.bool(true, "Use Macro: 2Y Yield · Fed · VIX / S&P 500", group = grpDx,
-     tooltip = "Built-in macro score for gold (−100…+100): 2Y yield 45 % (yields ▲ → gold ▼), Fed via the 3-month bill 15 %, risk 40 % (VIX ▲ and stocks ▼ → safe-haven bid; ignored when gold falls too = liquidation). Blended with the DXY 60/40. All default feeds are real-time on TradingView.")
+     tooltip = "Macro score (−100…+100), weights per asset. Gold: 2Y 45 % · Fed 15 % · risk 40 % (VIX ▲ / stocks ▼ = safe-haven bid). Nasdaq: 2Y 40 % · Fed 15 % · risk 45 % (VIX ▲ / S&P ▼ = Nasdaq ▼). Bitcoin: 2Y 30 % · Fed 10 % · risk 35 % (Nasdaq ▲ / VIX ▼ = BTC ▲) · Coinbase premium 25 %. Blended with the DXY (gold 60/40, Nasdaq 30/70, Bitcoin 40/60).")
 i2ySym      = input.symbol("TVC:US02Y", "   2Y Yield", group = grpDx)
 iFedSym     = input.symbol("TVC:US03MY", "   Fed (3-month bill)", group = grpDx, tooltip = "CBOT:ZQ1! (Fed Funds futures) needs the CME data package.")
 iVixSym     = input.symbol("TVC:VIX", "   VIX", group = grpDx, tooltip = "TVC:VIX is real-time; CBOE:VIX is 15 min delayed.")
-iSpxSym     = input.symbol("OANDA:SPX500USD", "   S&P 500", group = grpDx, tooltip = "Real-time CFD that trades ~24 h (ES1! and SPX are 10 min delayed).")
+iSpxSym     = input.symbol("OANDA:SPX500USD", "   S&P 500 (risk for gold · Nasdaq)", group = grpDx, tooltip = "Real-time CFD that trades ~24 h (ES1! and SPX are 10 min delayed).")
+iNdxSym     = input.symbol("OANDA:NAS100USD", "   Nasdaq 100 (risk for Bitcoin)", group = grpDx, tooltip = "Bitcoin trades as a high-beta tech asset: its risk leg follows the Nasdaq, not the S&P.")
+iUseCbp     = input.bool(true, "   Bitcoin: Coinbase Premium (US spot demand)", group = grpDx,
+     tooltip = "Coinbase BTC-USD vs Binance BTC-USDT. A rising premium = US buyers (ETFs, institutions) paying up → bullish; a falling / negative premium → bearish. Only loaded on Bitcoin.")
+iCbSym      = input.symbol("COINBASE:BTCUSD", "      Coinbase", group = grpDx)
+iBnSym      = input.symbol("BINANCE:BTCUSDT", "      Binance", group = grpDx)
 iShockBp    = input.float(5.0, "   Rates Shock: 2Y ≥ bp in ~5 min", minval = 1.0, step = 0.5, group = grpDx,
      tooltip = "A jump like this usually comes from a data release (NFP, CPI) or the Fed.")
 iShockMin   = input.int(15, "   Rates Shock Duration (min)", minval = 1, maxval = 240, group = grpDx)
@@ -44,6 +52,14 @@ iMacroBlock = input.bool(true, "   Block Signals During a Rates Shock", group = 
 grpP = "⚡ Performance"
 iPerf = input.string("Balanced", "Performance Mode", options = ["Fast", "Balanced", "Full"], group = grpP,
      tooltip = "Balanced (default, paid plans such as Essential): learns from ~3000 bars and scores the last 150 bars in full. Fast: for the free/Basic plan. Full: uses the whole Learning Window (Premium).")
+
+iAsset = input.string("Auto", "Asset Profile", options = ["Auto", "Gold", "Nasdaq", "Bitcoin"], group = grpP,
+     tooltip = "Auto reads the ticker: XAU / GOLD / GC → Gold · NQ / NAS100 / US100 / USTEC / NDX → Nasdaq · BTC / XBT → Bitcoin. Set it by hand if your broker uses another name.")
+iProfSess = input.bool(true, "Use the Profile's Killzones / Close / Opening Range", group = grpP,
+     tooltip = "On: Nasdaq and Bitcoin use their own times (below). Off: the Safety Filters sessions are used for every asset. Gold always uses the Safety Filters sessions.")
+iBtcWkd = input.bool(true, "Bitcoin: No Signals on Weekends", group = grpP,
+     tooltip = "Fri 17:00 → Sun 18:00 NY: the CME and US ETFs are closed, liquidity is thin and sweeps are less reliable.")
+iBtcFund = input.bool(true, "Bitcoin: Block Funding Times (00 · 08 · 16 UTC ±5 min)", group = grpP)
 
 grpE = "⚙ Engines"
 iTfA    = input.timeframe("60", "Engine A (major)", group = grpE)
@@ -133,15 +149,15 @@ iUseCal  = input.bool(true, "High-Impact News Calendar (FOMC · CPI · NFP)", gr
      tooltip = "Official dates Dec 2026 – Dec 2027 (Fed / BLS). Blocks signals and new DOLs around the release. Pine cannot read news headlines, only these scheduled times.")
 iNewsPre  = input.int(30, "Minutes Before News", minval = 0, maxval = 240, group = grpSF)
 iNewsPost = input.int(30, "Minutes After News", minval = 0, maxval = 240, group = grpSF)
-iUseClose = input.bool(true, "Block Signals at Daily Close (16:50-18:05 NY)", group = grpSF)
+iUseClose = input.bool(true, "Block Signals at Daily Close (gold · BTC 16:50-18:05, Nasdaq 15:50-18:05 NY)", group = grpSF)
 iUseClaims = input.bool(true, "Weekly Jobless Claims (Thu 08:30 NY) as News", group = grpSF,
      tooltip = "Secondary US release every Thursday 08:30 NY: blocks signals and new DOLs 08:25-08:45.")
 iUsePD   = input.bool(true, "Premium / Discount Filter", group = grpSF,
      tooltip = "SELL only if the sweep happened in premium (above the 2-day range midpoint), BUY only in discount.")
-iSmtSym  = input.symbol("", "Silver SMT Symbol (blank = auto)", group = grpSF,
-     tooltip = "Blank: SI1! on gold futures, OANDA:XAGUSD on spot gold. The inverse SMT with the DXY is always on when the DXY is used.")
-iSmtMode = input.string("Bonus", "SMT Divergence (silver + DXY)", options = ["Off", "Bonus", "Required"], group = grpSF)
-iUseSilver = input.bool(true, "Also Compare With Silver (extra data feed)", group = grpSF)
+iSmtSym  = input.symbol("", "SMT Pair Symbol (blank = auto)", group = grpSF,
+     tooltip = "Blank = auto. Gold: SI1! on futures, OANDA:XAGUSD on spot. Nasdaq: ES1! on futures, OANDA:SPX500USD on CFDs. Bitcoin: CME ETH1! on futures, BINANCE:ETHUSDT otherwise. The inverse SMT with the DXY is always on when the DXY is used.")
+iSmtMode = input.string("Bonus", "SMT Divergence (pair + DXY)", options = ["Off", "Bonus", "Required"], group = grpSF)
+iUseSilver = input.bool(true, "Also Compare With the SMT Pair (extra data feed)", group = grpSF)
 iSmtLen  = input.int(30, "SMT Lookback (bars)", minval = 5, maxval = 200, group = grpSF)
 iConsPoT = input.bool(true, "Conservative PoT", group = grpSF,
      tooltip = "Ignores favourable drift, trims volatility 15 % and reduces it outside killzones → PoT is harder to inflate.")
@@ -205,10 +221,20 @@ CLEAR = #00000000
 tkU   = str.upper(syminfo.ticker)
 isAu  = str.contains(tkU, "XAU") or str.contains(tkU, "GOLD") or str.startswith(tkU, "GC") or str.startswith(tkU, "MGC")
 isFut = syminfo.type == "futures" or str.contains(tkU, "1!")
-// gold only: killzones (New York time) London 02-05 · NY AM 08:20-11 (COMEX open) · NY PM 13:30-15
+isNqT  = str.contains(tkU, "NQ") or str.contains(tkU, "NAS100") or str.contains(tkU, "US100") or str.contains(tkU, "USTEC") or
+         str.contains(tkU, "NDX") or str.contains(tkU, "NASDAQ") or str.contains(tkU, "TECH100") or str.contains(tkU, "QQQ")
+isBtcT = str.contains(tkU, "BTC") or str.contains(tkU, "XBT") or str.startswith(tkU, "MBT")
+// asset profile: 0 gold · 1 Nasdaq 100 · 2 Bitcoin
+asset = iAsset == "Gold" ? 0 : iAsset == "Nasdaq" ? 1 : iAsset == "Bitcoin" ? 2 : isAu ? 0 : isBtcT ? 2 : isNqT ? 1 : 0
+known = iAsset != "Auto" or isAu or isNqT or isBtcT
+prof  = iProfSess and asset != 0
+// killzones (New York time)
+//   gold:    London 02-05 · NY AM 08:20-11 (COMEX open) · NY PM 13:30-15
+//   Nasdaq:  London 02-05 · NY AM 08:30-11 (data + 09:30 cash open) · NY PM 13:30-16 (cash close)
+//   Bitcoin: London 02-05 · NY AM 08:30-11 (ETF / US equity open: the most volatile hours) · NY PM 13:30-16
 kz1 = iKz1
-kz2 = iKz2
-kz3 = iKz3
+kz2 = prof ? "0830-1100" : iKz2
+kz3 = prof ? "1330-1600" : iKz3
 
 // NY clock (minutes since midnight). One calculation per bar replaces the
 // session-string lookups used by killzones, news windows, sessions and opens.
@@ -227,8 +253,10 @@ var int kz2B = f_sB(kz2)
 var int kz3A = f_sA(kz3)
 var int kz3B = f_sB(kz3)
 // silver SMT pair (positively correlated with gold)
-smtSym  = iSmtSym != "" ? iSmtSym : isFut ? "COMEX:SI1!" : "OANDA:XAGUSD"
-instName = isAu ? "GOLD" : "⚠ NOT GOLD"
+smtSym  = iSmtSym != "" ? iSmtSym : asset == 1 ? (isFut ? "CME_MINI:ES1!" : "OANDA:SPX500USD") :
+          asset == 2 ? (isFut ? "CME:ETH1!" : "BINANCE:ETHUSDT") : isFut ? "COMEX:SI1!" : "OANDA:XAGUSD"
+instName = not known ? "⚠ UNKNOWN (gold rules)" : asset == 1 ? "NASDAQ" : asset == 2 ? "BITCOIN" : "GOLD"
+assetLow = asset == 1 ? "Nasdaq" : asset == 2 ? "bitcoin" : "oro"
 
 // ─────────────────────────────────────────────────────────────── HELPERS ────
 f_tfName(string tf) =>
@@ -803,16 +831,17 @@ judas = inAsia or na(asRH) ? 0.0 : asLS and not asHS ? 1.0 : asHS and not asLS ?
 [nyH, nyHt, nyL, nyLt, inNy]   = f_session(f_inM(nyA, nyB))
 
 // market opens: opening range (first 30 min of the cash / COMEX open), NDOG / NWOG, midnight open
-orSess = "0820-0850"        // gold: first 30 min after the COMEX open
+orSess = prof ? "0930-1000" : "0820-0850"     // first 30 min after the COMEX open (gold) / the cash open (Nasdaq, Bitcoin)
 var int orA = f_sA(orSess)
 var int orB = f_sB(orSess)
 [orH, orHt, orL, orLt, inOR] = f_session(f_inM(orA, orB))
 [ndT, ndB, ndTm] = f_gap(timeframe.change("D"))
 [nwT, nwB, nwTm] = f_gap(timeframe.change("W"))
 newNyDay = dayofmonth(time, iTz) != dayofmonth(time[1], iTz)
-var float mop  = na        // midnight (NY) open: ICT "true day" reference
+newUtcDay = dayofmonth(time, "UTC") != dayofmonth(time[1], "UTC")
+var float mop  = na        // midnight (NY) open: ICT "true day" reference · Bitcoin: 00:00 UTC daily open
 var int   mopT = na
-if newNyDay
+if asset == 2 ? newUtcDay : newNyDay
     mop  := open
     mopT := time
 
@@ -836,7 +865,15 @@ if newNyDay
             bd += 1
         if bd > 4 and k < d
             break
-    oexDay  := expD > 0 and (d == expD or d == expD - 1)
+    oexDay  := expD > 0 and (d == expD or d == expD - 1)            // gold: COMEX options expiry
+    if asset == 1                                                    // Nasdaq: 3rd Friday (monthly OpEx)
+        int wd1  = dayofweek(timestamp(iTz, y, mo, 1, 12, 0), iTz)
+        int fri3 = 1 + (dayofweek.friday - wd1 + 7) % 7 + 14
+        oexDay := d == fri3 or d == fri3 - 1
+    else if asset == 2                                               // Bitcoin: last Friday (Deribit / CME monthly expiry)
+        int wdL  = dayofweek(timestamp(iTz, y, mo, lastD, 12, 0), iTz)
+        int friL = lastD - (wdL - dayofweek.friday + 7) % 7
+        oexDay := d == friL or d == friL - 1
     mEndDay := rankD >= 0 and rankD <= 1
 
 // SMT divergence vs correlated symbol
@@ -856,8 +893,8 @@ othLL = oL <= nz(ta.lowest(oL, iSmtLen)[1], oL)
 smtBear = smtOn and ourHH and not othHH      // we took highs, they did not
 smtBull = smtOn and ourLL and not othLL
 
-// ── DXY and US 10Y yield (gold drivers) ───────────────────────────────────
-// Gold usually moves opposite to both. Each driver only counts while the live
+// ── DXY and US 10Y yield (drivers of gold, Nasdaq and Bitcoin) ───────────
+// All three usually move opposite to both (dollar liquidity / discount rate). Each driver only counts while the live
 // correlation of returns with gold is negative, scaled by how negative it is.
 float dxC = na
 float dxH = na
@@ -868,10 +905,11 @@ if iUseDxy                                          // only load DXY / US10Y dat
     dxC := dc_
     dxH := dh_
     dxL := dl_
-if iUseY
+useY = iUseYs == "On" or (iUseYs == "Auto" and asset != 0)
+if useY
     yC := request.security(iYSym, timeframe.period, close, ignore_invalid_symbol = true)
 dxOk  = iUseDxy and not na(dxC)
-yOk   = iUseY and not na(yC)
+yOk   = useY and not na(yC)
 gRet  = math.log(close / nz(close[1], close))
 dxRet = math.log(nz(dxC, 1.0) / nz(dxC[1], nz(dxC, 1.0)))
 yChg  = nz(yC) - nz(yC[1], nz(yC))
@@ -909,7 +947,7 @@ if iUseMacro
     [mvc_, mvt_] = request.security(iVixSym, timeframe.period, [close, time], ignore_invalid_symbol = true)
     mVx  := mvc_
     mVxT := mvt_
-    [msc_, mst_] = request.security(iSpxSym, timeframe.period, [close, time], ignore_invalid_symbol = true)
+    [msc_, mst_] = request.security(asset == 2 ? iNdxSym : iSpxSym, timeframe.period, [close, time], ignore_invalid_symbol = true)
     mSp  := msc_
     mSpT := mst_
 mTfSec  = timeframe.in_seconds()
@@ -933,7 +971,7 @@ var int mShockBar = na
 var int mShockDir = 0
 if mY2Ok and math.abs(mDy5) >= iShockBp
     mShockBar := bar_index
-    mShockDir := mDy5 > 0 ? -1 : 1                          // implied gold direction
+    mShockDir := mDy5 > 0 ? -1 : 1                          // implied direction (yields ▲ → gold, Nasdaq, Bitcoin ▼)
 mInShock    = not na(mShockBar) and bar_index - mShockBar <= mNShock
 mShockStart = mInShock and not mInShock[1]
 // Fed: today's change in the 3-month bill (up = more hawkish → gold down)
@@ -944,13 +982,30 @@ mVxZ     = nz(f_momZ(nz(mVxv), iDxyLen))
 mSpZ     = nz(f_momZ(nz(mSpv), iDxyLen))
 mGZ      = nz(f_momZ(close, iDxyLen))
 mRiskOff = mVxOk or mSpOk ? math.max(-1.0, math.min(1.0, ((mVxOk ? mVxZ : 0.0) - (mSpOk ? mSpZ : 0.0)) / (mVxOk and mSpOk ? 1.5 : 1.0))) : 0.0
-mLiq     = mRiskOff > 0.5 and mGZ < -0.5
-mRiskS   = mLiq ? 0.0 : mRiskOff
-bool  macOk    = mY2Ok or mFedOk or mVxOk or mSpOk
+mLiq     = asset == 0 and mRiskOff > 0.5 and mGZ < -0.5
+// gold is a safe haven (risk-off ▲); Nasdaq and Bitcoin are risk assets (risk-off ▼)
+mRiskS   = asset != 0 ? -mRiskOff : mLiq ? 0.0 : mRiskOff
+// Bitcoin: Coinbase premium (US spot demand: ETFs, institutions) as a z-score of its own history
+float cbC = na
+float bnC = na
+if iUseCbp and asset == 2
+    cbC := request.security(iCbSym, timeframe.period, close, ignore_invalid_symbol = true)
+    bnC := request.security(iBnSym, timeframe.period, close, ignore_invalid_symbol = true)
+cbPrem = not na(cbC) and not na(bnC) and bnC > 0 ? (cbC - bnC) / bnC * 100.0 : na
+cbpV   = fixnan(cbPrem)
+cbpSd  = ta.stdev(nz(cbpV), 240)
+cbpZ   = cbpSd > 0 ? math.max(-1.0, math.min(1.0, (nz(cbpV) - ta.sma(nz(cbpV), 240)) / (2.0 * cbpSd))) : 0.0
+cbpOk  = asset == 2 and iUseCbp and not na(cbPrem)
+float wRate = asset == 2 ? 0.30 : asset == 1 ? 0.40 : 0.45
+float wFed  = asset == 2 ? 0.10 : 0.15
+float wRisk = asset == 2 ? 0.35 : asset == 1 ? 0.45 : 0.40
+bool  macOk    = mY2Ok or mFedOk or mVxOk or mSpOk or cbpOk
 bool  macShock = iUseMacro and mInShock
-float macScore = macOk ? math.max(-1.0, math.min(1.0, (mY2Ok ? 0.45 * mRateS : 0.0) + (mFedOk ? 0.15 * mFedS : 0.0) + (mVxOk or mSpOk ? 0.40 * mRiskS : 0.0))) : 0.0
+float macScore = macOk ? math.max(-1.0, math.min(1.0, (mY2Ok ? wRate * mRateS : 0.0) + (mFedOk ? wFed * mFedS : 0.0) + (mVxOk or mSpOk ? wRisk * mRiskS : 0.0) +
+                 (cbpOk ? 0.25 * cbpZ : 0.0))) : 0.0
+float wDx = asset == 1 ? 0.3 : asset == 2 ? 0.4 : 0.6
 drvOk    = dxOk or macOk
-drvScore = dxOk and macOk ? 0.6 * dxyScore + 0.4 * macScore : dxOk ? dxyScore : macScore
+drvScore = dxOk and macOk ? wDx * dxyScore + (1.0 - wDx) * macScore : dxOk ? dxyScore : macScore
 // inverse SMT with the DXY: gold makes a new high but the DXY does not make a new low (and vice versa)
 dxHH = nz(dxH) >= nz(ta.highest(nz(dxH), iSmtLen)[1], nz(dxH))
 dxLL = nz(dxL) <= nz(ta.lowest(nz(dxL), iSmtLen)[1], nz(dxL))
@@ -1055,12 +1110,17 @@ var int n3A = f_sA(iNews3)
 var int n3B = f_sB(iNews3)
 inKZ    = f_inM(kz1A, kz1B) or f_inM(kz2A, kz2B) or f_inM(kz3A, kz3B)
 inNews  = f_inM(n1A, n1B) or f_inM(n2A, n2B) or f_inM(n3A, n3B)
-inClose = iUseClose and f_inM(1010, 1085)          // 16:50-18:05 NY
+// daily close: gold / Bitcoin 16:50-18:05 NY (CME break) · Nasdaq 15:50-18:05 (MOC imbalance, cash close, CME break)
+utcMin  = hour(time, "UTC") * 60 + minute(time, "UTC")
+inFund  = asset == 2 and iBtcFund and (utcMin < 5 or utcMin >= 1435 or (utcMin >= 475 and utcMin < 485) or (utcMin >= 955 and utcMin < 965))
+nyDow   = dayofweek(time, iTz)
+inWkd   = asset == 2 and iBtcWkd and (nyDow == dayofweek.saturday or (nyDow == dayofweek.sunday and nyMin < 1080) or (nyDow == dayofweek.friday and nyMin >= 1020))
+inClose = (iUseClose and f_inM(prof and asset == 1 ? 950 : 1010, 1085)) or inFund or inWkd
 
 // LBMA Gold Price auctions 10:30 and 15:00 London (±5 min)
 ldMin = hour(time, "Europe/London") * 60 + minute(time, "Europe/London")
-inFix   = (ldMin >= 625 and ldMin < 635) or (ldMin >= 895 and ldMin < 905)
-nearFix = (ldMin >= 615 and ldMin < 660) or (ldMin >= 885 and ldMin < 930)
+inFix   = asset == 0 and ((ldMin >= 625 and ldMin < 635) or (ldMin >= 895 and ldMin < 905))
+nearFix = asset == 0 and ((ldMin >= 615 and ldMin < 660) or (ldMin >= 885 and ldMin < 930))
 
 // high-impact news calendar (official Fed / BLS / BEA dates, New York time)
 var array<int>    evT = array.new<int>()
@@ -2180,11 +2240,12 @@ f_tip(Cand c) =>
     t += "\n" + f_ck(biasC == c.dir ? 1 : biasC == 0 ? 0 : -1) + " 4H  " + f_ck(biasA == c.dir ? 1 : biasA == 0 ? 0 : -1) + " 1H  " + f_ck(biasB == c.dir ? 1 : biasB == 0 ? 0 : -1) + " 15m  " + f_ck(c.emaA) + " EMA 1H"
     t += "\n" + f_ck(c.swE) + " Sweep+MSS  " + f_ck(c.evB) + " OF events  " + f_ck(c.fdiv) + " CVD div  " + f_ck(c.bbrA) + " BBR"
     t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
-    t += "\n" + f_ck(c.irlA) + (irlPhase == 1 ? " ERL→IRL  " : irlPhase == -1 ? " IRL→ERL  " : " IRL/ERL  ") + f_ck(c.asA) + " Asia Judas  " + f_ck(c.fixA) + " LBMA fix  " + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
+    t += "\n" + f_ck(c.irlA) + (irlPhase == 1 ? " ERL→IRL  " : irlPhase == -1 ? " IRL→ERL  " : " IRL/ERL  ") + f_ck(c.asA) + " Asia Judas  " + (asset == 0 ? f_ck(c.fixA) + " LBMA fix  " : "") + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
     t += "\n" + f_ck(c.dxyA) + (macOk ? " DXY+Macro" + (macShock ? " ⚡" : "") + " (ρ " : " DXY (ρ ") + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
     t += macOk ? "\n" + f_ck(macScore * c.dir) + " Macro " + str.tostring(100 * macScore, "#") + (macShock ? " ⚡ rates shock" : "") +
          "  · 2Y " + (mY2Ok ? (mY2Day > 0 ? "+" : "") + str.tostring(mY2Day, "#.0") + "bp" : "—") + "  · Fed " + (mFedOk ? (mFedBp > 0 ? "+" : "") + str.tostring(mFedBp, "#.0") + "bp" : "—") +
-         "  · VIX " + (mVxOk ? str.tostring(mVxv, "#.0") : "—") + "  · S&P " + (mSpOk ? (mSpZ >= 0.2 ? "▲" : mSpZ <= -0.2 ? "▼" : "◆") : "—") + (mLiq ? "  · liquidation" : "") : ""
+         "  · VIX " + (mVxOk ? str.tostring(mVxv, "#.0") : "—") + (asset == 2 ? "  · NDX " : "  · S&P ") + (mSpOk ? (mSpZ >= 0.2 ? "▲" : mSpZ <= -0.2 ? "▼" : "◆") : "—") + (mLiq ? "  · liquidation" : "") +
+         (cbpOk ? "  · CB prem " + str.tostring(nz(cbpV), "#.000") + "%" : "") : ""
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
     t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")
     t
@@ -2283,7 +2344,7 @@ if drawNow
     // ── midnight (NY) open reference
     if iShowLevels and not na(mop)
         dLines.push(line.new(mopT, mop, xL2, mop, xloc = xloc.bar_time, color = color.new(cMute, 30), style = line.style_dashed, width = 1))
-        dLabels.push(label.new(xL2, mop, "MOP", xloc = xloc.bar_time, style = label.style_label_left, color = CLEAR,
+        dLabels.push(label.new(xL2, mop, asset == 2 ? "UTC open" : "MOP", xloc = xloc.bar_time, style = label.style_label_left, color = CLEAR,
              textcolor = color.new(cMute, 10), size = size.tiny, text_font_family = font.family_monospace))
 
     // ── HUD
@@ -2367,8 +2428,8 @@ if drawNow
         string cntLbl = iCountMode == "Trading day" ? "DOL today" : "DOL NY 9:30" + (inNyCash ? "" : " ·closed")
         f_hud(18, cntLbl, "✓ " + str.tostring(dHit) + " / " + str.tostring(dNew) + (dNew > 0 ? " · " + str.tostring(100.0 * dHit / dNew, "#") + "%" : ""),
              cMute, dNew > 0 and 100.0 * dHit / dNew >= iTargetHit ? cAcc : cTxt, cRow)
-        if not isAu
-            f_hud(19, "⚠ Symbol", "built for XAUUSD", cBear, cBear, cBg)
+        if not known
+            f_hud(19, "⚠ Symbol", "set Asset Profile", cBear, cBear, cBg)
         else if timeframe.in_seconds(timeframe.period) > 60
             f_hud(19, "⚠ Chart TF", "built for 1m", cBear, cBear, cBg)
         if iMyOn and iMyEntry > 0 and iMySL > 0 and iMyTP > 0 and iMySL != iMyTP
@@ -2409,7 +2470,7 @@ if iAlSig and (evBuy or evSell)
          " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick) +
          (na(vwMid) ? "" : " · VWAP " + str.tostring(vwMid, format.mintick)), alert.freq_once_per_bar_close)
 if iAlShock and mShockStart
-    alert("🔔 " + syminfo.ticker + " · golpe de tipos: 2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → oro " +
+    alert("🔔 " + syminfo.ticker + " · golpe de tipos: 2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → " + assetLow + " " +
          (mShockDir == 1 ? "▲" : "▼") + " · no perseguir: esperar la barrida", alert.freq_once_per_bar_close)
 if iAlHit and evSwept
     alert("🔔 " + syminfo.ticker + " · DOL alcanzado: " + sweptName, alert.freq_once_per_bar_close)

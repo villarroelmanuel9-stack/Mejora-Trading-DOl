@@ -14,18 +14,18 @@ Ejemplo (idea del 1-dic-2026):
   python3 herramientas/gold_timemachine_24h.py --side sell --entry 3628 --sl 3658 --tp1 3587.5 --tp2 3557 \
       --base 25.3 --start "2026-12-01 12:45" --hours 23.25
 """
-import argparse, datetime as dt, json, random, urllib.request
+import argparse, datetime as dt, json, random, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
-URL = "https://query2.finance.yahoo.com/v8/finance/chart/GC%3DF?range=60d&interval=5m"
+URL = "https://query2.finance.yahoo.com/v8/finance/chart/{}?range=60d&interval=5m"
 
 
-def load(path):
+def load(path, symbol="GC=F"):
     if path:
         raw = open(path, encoding="utf-8").read()
     else:
-        req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        req = urllib.request.Request(URL.format(urllib.parse.quote(symbol)), headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
         raw = urllib.request.urlopen(req, timeout=20).read().decode()
     r = json.loads(raw)["chart"]["result"][0]
     q = r["indicators"]["quote"][0]
@@ -40,7 +40,9 @@ def main():
     for k in ("entry", "sl", "tp1"):
         p.add_argument("--" + k, type=float, required=True)
     p.add_argument("--tp2", type=float)
-    p.add_argument("--base", type=float, default=25.0, help="futuro GC=F - spot XAUUSD")
+    p.add_argument("--symbol", default="GC=F",
+                   help="Yahoo: GC=F oro (defecto) · NQ=F Nasdaq 100 · BTC-USD bitcoin (24/7, sin pausa de 17-18)")
+    p.add_argument("--base", type=float, help="futuro - spot de tu bróker (defecto: 25 para GC=F, 0 para el resto)")
     p.add_argument("--start", required=True, help='hora NY de inicio, "YYYY-MM-DD HH:MM" (vela de 5m cerrada)')
     p.add_argument("--hours", type=float, default=24)
     p.add_argument("--price", type=float, help="precio spot al inicio (por defecto el cierre de esa vela)")
@@ -49,7 +51,10 @@ def main():
     p.add_argument("--seed", type=int, default=19)
     a = p.parse_args()
 
-    bars = load(a.offline)
+    if a.base is None:
+        a.base = 25.0 if a.symbol == "GC=F" else 0.0
+    always_on = "BTC" in a.symbol.upper() or "ETH" in a.symbol.upper()
+    bars = load(a.offline, a.symbol)
     start = dt.datetime.strptime(a.start, "%Y-%m-%d %H:%M").replace(tzinfo=NY)
     cut = start.replace(hour=17, minute=0) - dt.timedelta(days=1 if start.hour < 17 else 0)
     pool = {}
@@ -70,7 +75,7 @@ def main():
     seq, t = [], start
     while t < start + dt.timedelta(hours=a.hours):
         t += dt.timedelta(minutes=5)
-        if not 17 <= t.hour < 18:
+        if always_on or not 17 <= t.hour < 18:
             seq.append((t.hour * 60 + t.minute) // 5)
     cand = {s: [b for d in range(-2, 3) for b in pool.get((s + d) % 288, ())] for s in set(seq)}
 
@@ -108,7 +113,7 @@ def main():
     filled = N - cnt[names[0]] - cnt[names[1]]
     print(f"{a.side.upper()} spot {a.entry} · SL {a.sl} · TP1 {a.tp1}" + (f" · TP2 {a.tp2}" if a.tp2 else "")
           + f" · base {B:+} · inicio {a.start} NY · {a.hours} h ({len(seq)} velas de 5m)")
-    print(f"{N} simulaciones, seed {a.seed}, pool GC=F de {days} días antes de {cut:%Y-%m-%d %H:%M} NY\n")
+    print(f"{N} simulaciones, seed {a.seed}, pool {a.symbol} de {days} días antes de {cut:%Y-%m-%d %H:%M} NY\n")
     for k in names[:2]:
         print(f"  {k:38s} {100 * cnt[k] / N:5.1f} %")
     print(f"  {'ENTRA':38s} {100 * filled / N:5.1f} %   y de las que entran:")
@@ -119,7 +124,7 @@ def main():
     if w + l_:
         print(f"\n  TP1 antes que SL en {100 * w / (w + l_):.1f} % de las que tocan uno de los dos; "
               f"con RR {rr:.2f} el empate está en {100 / (1 + rr):.1f} %.")
-    print("Simulación con la volatilidad reciente del oro, no una predicción. Noticias (NFP, FOMC, CPI) pueden hacer "
+    print("Simulación con la volatilidad reciente del activo, no una predicción. Noticias (NFP, FOMC, CPI) pueden hacer "
           "cosas que esos días no hicieron.")
 
 

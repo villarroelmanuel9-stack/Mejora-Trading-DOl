@@ -299,6 +299,75 @@ que la creas: si los cambias, vuelve a crearla. También están las alertas fija
 *DOL ≥ threshold active*, *DOL target reached*, *BUY/SELL at DOL*, *Signal TP/SL/invalidated*, *DOL conflict*
 y *BOS / MSS* (con mensaje genérico, sin PoT).
 
+## 📊 Nasdaq 100 y Bitcoin: qué los mueve y cómo los lee el indicador
+
+El indicador reconoce el activo por el ticker y aplica su **perfil**:
+
+- **Oro:** XAU, GOLD, GC.
+- **Nasdaq:** NQ, MNQ, NAS100, US100, USTEC, NDX.
+- **Bitcoin:** BTC, XBT, MBT.
+
+Si tu bróker usa otro nombre, elige el perfil a mano en *⚡ Performance → Asset Profile*. El HUD muestra GOLD, NASDAQ o BITCOIN.
+
+### Qué mueve a cada uno (investigación)
+
+| | Oro | Nasdaq 100 | Bitcoin |
+|---|---|---|---|
+| Dólar (DXY) | ▲ dólar → ▼ oro | ▲ dólar → ▼ (efecto débil) | ▲ dólar → ▼ BTC (liquidez en dólares) |
+| Tasas (2Y / 10Y) | ▲ tasas → ▼ | ▲ tasas → ▼ (activo de larga duración: las tecnológicas descuentan flujos lejanos) | ▲ tasas reales → ▼ |
+| Riesgo (VIX y bolsa) | refugio: VIX ▲ → oro ▲ | activo de riesgo: VIX ▲ → ▼ | sigue al Nasdaq: Nasdaq ▲ / VIX ▼ → BTC ▲ |
+| Flujo propio | — | — | **Prima de Coinbase**: Coinbase BTC-USD contra Binance BTC-USDT. Si sube, compran los ETF e institucionales de EE. UU. |
+| Par SMT | plata | S&P 500 (ES) | Ethereum |
+| Horas fuertes (NY) | 08:20 apertura COMEX · 10:00 fix PM LBMA | 08:30 datos · 09:30 apertura al contado · 14:00 FOMC · 15:50 desequilibrio MOC | 13:00–22:00 UTC concentra ≈ 51 % de la varianza diaria (2022-25), con pico a las 15:00 UTC (10:00 NY en invierno) |
+| Vencimientos | opciones COMEX | 3er viernes (OpEx mensual) | último viernes (Deribit / CME) |
+| Cuándo no operar | fixes LBMA · 16:50–18:05 | 15:50–18:05 (cierre al contado + pausa CME) | fines de semana (CME y ETF cerrados) · *funding* 00/08/16 UTC ±5 min · 16:50–18:05 |
+
+### Qué cambia en el indicador según el perfil
+
+**Factores macro.** Las ponderaciones cambian por activo:
+
+| Perfil | 2Y | Fed | Riesgo | Prima de Coinbase | Mezcla con el DXY |
+|---|---|---|---|---|---|
+| Oro | 45 % | 15 % | 40 % | — | 60/40 |
+| Nasdaq | 40 % | 15 % | 45 % | — | 30/70 |
+| Bitcoin | 30 % | 10 % | 35 % (sobre el Nasdaq) | 25 % | 40/60 |
+
+- En Nasdaq y Bitcoin el signo del riesgo se invierte: un VIX en alza los hace bajar.
+- La detección de "liquidación" solo se aplica al oro.
+- El bono a 10 años se activa solo (*Auto*) en Nasdaq y Bitcoin.
+- Cada factor pesa según la correlación en vivo con el activo, así que si la relación se rompe, deja de contar.
+
+**Killzones.** Son iguales en Nasdaq y Bitcoin:
+
+- Londres 02–05.
+- NY AM 08:30–11:00.
+- NY PM 13:30–16:00.
+
+El oro mantiene 08:20 (apertura COMEX) y 13:30–15:00.
+
+**Horarios y referencias:**
+
+- **Rango de apertura:** de 09:30 a 10:00 en Nasdaq y Bitcoin, de 08:20 a 08:50 en el oro.
+- **Apertura diaria de referencia:** el oro y el Nasdaq usan la medianoche de NY (MOP). Bitcoin usa las 00:00 UTC, la vela diaria de las exchanges.
+- **Bloqueos:** el fix LBMA solo aplica al oro. Bitcoin bloquea los fines de semana y el *funding*; cada uno se puede desactivar. El Nasdaq bloquea desde las 15:50.
+- **Lo que no cambia:** las noticias (NFP, CPI, FOMC, PCE, solicitudes de desempleo) se aplican a los tres, porque los mueven igual.
+
+**Lo que no hace falta ajustar:**
+
+- Todo lo de precio va en múltiplos del ATR: FVG, EQH/EQL, stop, distancia. Las tolerancias "en puntos" son puntos de probabilidad (PoT %), no de precio.
+- El auto-aprendizaje calibra cada gráfico por separado.
+
+Horas en Chile (diciembre, NY + 2 h): el Nasdaq abre al contado a las **11:30**, los datos salen a las **10:30**, el FOMC a las **16:00**, y el cierre es a las **18:00**. En Bitcoin la hora más volátil suele ser **12:00–13:00**, y el *funding* cae a las **21:00 · 05:00 · 13:00**.
+
+Fuentes:
+
+- [Forex.com: Nasdaq y rendimientos](https://www.forex.com/en-us/news-and-analysis/nasdaq-100-outlook-bond-yields-stoke-wall-street-risk/)
+- [CME: indicadores que más mueven el mercado](https://www.cmegroup.com/insights/economic-research/2025/economic-indicators-that-most-impact-markets.html)
+- [CryptoSlate: BTC se mueve en horario de Wall Street](https://cryptoslate.com/crypto-never-closes-but-bitcoin-ethereum-xrp-and-solana-now-move-on-wall-street-time/)
+- [Hansen et al., dinámica intradía de BTC](https://arxiv.org/abs/2109.12142v1)
+- [CryptoSlate: dólar y BTC](https://cryptoslate.com/does-a-weaker-dollar-drive-bitcoin-price-now/)
+- [Yahoo/Schwab: liquidez y BTC](https://finance.yahoo.com/news/liquidity-lifts-bitcoin-halving-cycle-155924518.html)
+
 ## 🧩 Lo aprendido de la biblioteca de LuxAlgo
 
 Revisé [luxalgo.com/library](https://www.luxalgo.com/library/), que tiene 855 indicadores, sobre todo las categorías SMC/ICT, Structure, Levels y Time & Sessions. **No copié código de LuxAlgo.** Sus condiciones de uso no permiten copiar ni modificar sus scripts sin permiso por escrito, así que tomé las ideas y las programé desde cero.
