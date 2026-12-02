@@ -30,6 +30,10 @@ iUseY    = input.bool(false, "Use US 10Y Yield (extra data feed)", group = grpDx
 iYSym    = input.symbol("TVC:US10Y", "US10Y Symbol", group = grpDx)
 iUseFix  = input.bool(false, "Block Signals at LBMA Gold Auctions (±5 min)", group = grpDx,
      tooltip = "LBMA Gold Price auctions: 10:30 and 15:00 London time.")
+iUseMacro   = input.bool(false, "Use Gold Macro (2Y · Fed · VIX/S&P)", group = grpDx,
+     tooltip = "1) Add the 'Gold Macro' indicator to this chart. 2) In 'Gold Macro link' below pick its 'Link → DOL Gold Pro' series. 3) Turn this on. The macro score is blended with the DXY (60 % DXY · 40 % macro) and rates shocks can block new signals.")
+iMacroSrc   = input.source(close, "   Gold Macro link", group = grpDx)
+iMacroBlock = input.bool(true, "   Block Signals During a Rates Shock", group = grpDx)
 
 grpP = "⚡ Performance"
 iPerf = input.string("Balanced", "Performance Mode", options = ["Fast", "Balanced", "Full"], group = grpP,
@@ -859,6 +863,13 @@ dxTrend = nz(dxC) > nz(ta.ema(nz(dxC), 200)) ? 1.0 : -1.0
 // implied gold direction (−1…+1) weighted by the inverse correlation
 dxyScore = dxOk ? -(0.6 * dxMom + 0.4 * dxTrend) * math.max(0.0, math.min(1.0, -dxCorr / 0.5)) : 0.0
 yScore   = yOk ? -yMom * math.max(0.0, math.min(1.0, -yCorr / 0.5)) : 0.0
+// Gold Macro link (separate indicator): score −1…+1, +3 while a rates shock is active; anything else = not linked
+float macRaw   = iUseMacro ? iMacroSrc : na
+bool  macOk    = iUseMacro and not na(macRaw) and math.abs(macRaw) <= 4.5
+bool  macShock = macOk and macRaw > 1.5
+float macScore = macOk ? math.max(-1.0, math.min(1.0, macShock ? macRaw - 3.0 : macRaw)) : 0.0
+drvOk    = dxOk or macOk
+drvScore = dxOk and macOk ? 0.6 * dxyScore + 0.4 * macScore : dxOk ? dxyScore : macScore
 // inverse SMT with the DXY: gold makes a new high but the DXY does not make a new low (and vice versa)
 dxHH = nz(dxH) >= nz(ta.highest(nz(dxH), iSmtLen)[1], nz(dxH))
 dxLL = nz(dxL) <= nz(ta.lowest(nz(dxL), iSmtLen)[1], nz(dxL))
@@ -1564,8 +1575,8 @@ if nC > 0
             float sAlign = (biasA == c.dir ? 12.0 : biasA == 0 ? 5.0 : 0.0) + (biasB == c.dir ? 8.0 : biasB == 0 ? 3.0 : 0.0) +
                  (biasC == c.dir ? 5.0 : biasC == 0 ? 2.0 : 0.0)
             float ff     = math.max(0.0, math.min(1.0, 0.5 + (flowPct - 50.0) * c.dir / 20.0))
-            c.dxyA := dxyScore * c.dir
-            float sFlow  = dxOk ? 9.0 * ff + 6.0 * math.max(0.0, math.min(1.0, 0.5 + c.dxyA / 2.0)) : 15.0 * ff
+            c.dxyA := drvScore * c.dir
+            float sFlow  = drvOk ? 9.0 * ff + 6.0 * math.max(0.0, math.min(1.0, 0.5 + c.dxyA / 2.0)) : 15.0 * ff
             float sProx  = 20.0 * (1.0 - d / iMaxATR)
             int   nBlock = 0
             array<float> zs = c.dir == 1 ? zUp : zDn
@@ -1950,7 +1961,8 @@ if iShowSig and barstate.isconfirmed and inLearn
         bool newsOk = (not iUseNews or not inNews) and not newsNow and not inClose
         bool pdOk   = not iUsePD or armPD
         bool smtOk  = iSmtMode != "Required" or armSmt
-        bool dxyOk  = not iDxyBlock or not dxOk or dxyScore * armDir > -0.5
+        bool dxyOk  = not iDxyBlock or not drvOk or drvScore * armDir > -0.5
+        bool macroOk = not iMacroBlock or not macShock
         bool fixOk  = not iUseFix or not inFix
         bool dolOk  = activeDir == armDir                       // active DOL agrees with the trade
         bool candle = armDir == -1 ? close < armLvl and close < open : close > armLvl and close > open
@@ -1959,7 +1971,7 @@ if iShowSig and barstate.isconfirmed and inLearn
         float risk  = math.abs(close - slP)
         float rr    = risk > 0 and not na(activeLvl) ? math.abs(activeLvl - close) / risk : 0.0
         bool rrOk   = rr >= iMinRR
-        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and dxyOk and fixOk and not conflict
+        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and dxyOk and macroOk and fixOk and not conflict
             bool sell = armDir == -1
             tDir   := armDir
             tEntry := close
@@ -2047,7 +2059,7 @@ f_tip(Cand c) =>
     t += "\n" + f_ck(c.swE) + " Sweep+MSS  " + f_ck(c.evB) + " OF events  " + f_ck(c.fdiv) + " CVD div  " + f_ck(c.bbrA) + " BBR"
     t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
     t += "\n" + f_ck(c.irlA) + (irlPhase == 1 ? " ERL→IRL  " : irlPhase == -1 ? " IRL→ERL  " : " IRL/ERL  ") + f_ck(c.asA) + " Asia Judas  " + f_ck(c.fixA) + " LBMA fix  " + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
-    t += "\n" + f_ck(c.dxyA) + " DXY (ρ " + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
+    t += "\n" + f_ck(c.dxyA) + (macOk ? " DXY+Macro" + (macShock ? " ⚡" : "") + " (ρ " : " DXY (ρ ") + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
     t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")
     t
@@ -2174,9 +2186,13 @@ if drawNow
             Cand oc = cs.get(oppI)
             f_hud(5, "⚠ CONFLICT", (oc.dir == 1 ? "↑ " : "↓ ") + oc.name + " " + oc.tf + " " + str.tostring(oc.cpot, "#") + "%", cBear, cBear, cRow)
         else
-            if dxOk
-                string dxTxt = (dxMom > 0.1 ? "▲ " : dxMom < -0.1 ? "▼ " : "◆ ") + "ρ " + str.tostring(dxCorr, "#.00") + "  → gold " + (dxyScore >= 0.2 ? "▲" : dxyScore <= -0.2 ? "▼" : "◆")
-                f_hud(5, "DXY", dxTxt, cMute, dxyScore >= 0.2 ? cAcc : dxyScore <= -0.2 ? cBear : cMute, cBg)
+            if iUseMacro and not macOk
+                f_hud(5, "⚠ Macro", "pick 'Link → DOL Gold Pro'", cBear, cBear, cBg)
+            else if drvOk
+                string dxTxt = (dxOk ? (dxMom > 0.1 ? "▲ " : dxMom < -0.1 ? "▼ " : "◆ ") + "ρ " + str.tostring(dxCorr, "#.00") : "—") +
+                     (macOk ? "  M " + (macShock ? "⚡" : macScore >= 0.2 ? "▲" : macScore <= -0.2 ? "▼" : "◆") : "") +
+                     "  → gold " + (drvScore >= 0.2 ? "▲" : drvScore <= -0.2 ? "▼" : "◆")
+                f_hud(5, macOk ? "DXY · Macro" : "DXY", dxTxt, cMute, drvScore >= 0.2 ? cAcc : drvScore <= -0.2 ? cBear : cMute, cBg)
             else
                 f_hud(5, "Engines", tfAName + " · " + tfBName, cMute, cMute, cBg)
         // session flow
