@@ -110,6 +110,18 @@ Por defecto, el DOL aparece solo con **PoT AI ≥ 60%**, **≥ 5 de 8 confirmaci
 
 **📌 My Trade (manual):** activa *Analyze My Trade* y escribe tu entrada, SL y TP. El panel muestra `My trade ▲ · TP first 41% · RR 2.0`, o `TP reached` / `SL reached`.
 
+### 🎚 Cantidad de DOL (*🎯 Quality Gates → DOL Frequency*)
+
+| Modo | Score mín. | PoT AI mín. | Confirmaciones | Para qué |
+|---|---|---|---|---|
+| Strict | 80 | 60 % | 5/9 | Pocos DOL, los más precisos (era el modo anterior) |
+| **Balanced** (por defecto) | 70 | 50 % | 4/9 | Equilibrio |
+| More DOLs | 60 | 40 % | 3/9 | Más objetivos; mira el % de acierto en el HUD |
+| Custom | tus valores | | | |
+
+- **Umbral automático corregido.** Antes, si ningún nivel de score llegaba al acierto objetivo, el umbral saltaba a 90 y casi no aparecían DOL. Ahora se queda en el valor del modo, y solo baja hasta 10 puntos si los datos muestran que con menos ya se acierta.
+- **El HUD dice por qué no hay DOL.** Por ejemplo, `◇ WAITING · EQL 15m · score 66<70`, `PoT 44<50%`, `✓3<4/9`, `beyond ADR`, `too close` o `news`.
+
 ### ⚠ Conflicto de dirección
 Si un objetivo **del lado contrario**, con confirmación ≥ 60 y a más de la distancia mínima, tiene **igual o más PoT AI** que el DOL activo:
 - La fila *Engines* del panel cambia a `⚠ CONFLICT ↓ BFVG 1H 85%`.

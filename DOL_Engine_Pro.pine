@@ -70,9 +70,11 @@ iEqTol  = input.float(0.10, "EQH / EQL Tolerance (× engine ATR)", minval = 0.01
 iFvgMin = input.float(0.25, "Min FVG Size (× engine ATR)", minval = 0.0, step = 0.05, group = grpE)
 
 grpQ = "🎯 Quality Gates"
-iMinConv   = input.int(80, "Min Score to Show DOL (0-100)", minval = 0, maxval = 100, group = grpQ,
+iDolMode   = input.string("Balanced", "DOL Frequency", options = ["Strict", "Balanced", "More DOLs", "Custom"], group = grpQ,
+     tooltip = "How many DOLs you see. Strict: Score ≥ 80 · PoT ≥ 60 % · 5/9 confirmations (few, most accurate). Balanced (default): 70 · 50 % · 4/9. More DOLs: 60 · 40 % · 3/9. Custom: the three values below. Check the HUD row 'DOL hit' to see how accurate each setting is on your chart.")
+iMinConv   = input.int(80, "Custom: Min Score to Show DOL (0-100)", minval = 0, maxval = 100, group = grpQ,
      tooltip = "Score = how many conditions line up (depth, HTF bias, order flow, proximity, clear path). It is NOT a probability of winning.")
-iMinPoT    = input.float(60.0, "Min Probability (PoT AI) to Show DOL (%)", minval = 0.0, maxval = 95.0, step = 1.0, group = grpQ,
+iMinPoT    = input.float(60.0, "Custom: Min Probability (PoT AI) to Show DOL (%)", minval = 0.0, maxval = 95.0, step = 1.0, group = grpQ,
      tooltip = "Learned probability that price reaches the DOL within the PoT horizon. Higher = fewer but more accurate DOLs.")
 iHold      = input.int(10, "Hold Tolerance (points)", minval = 0, maxval = 30, group = grpQ,
      tooltip = "The active DOL stays active while its Confirmation / Probability are within this many points of the gate (stops flickering).")
@@ -172,7 +174,7 @@ iThrMode     = input.string("Auto (learned)", "Confirmation Threshold", options 
      tooltip = "Auto: picks the lowest Confirmation level (70 / 80 / 90) whose measured hit rate reaches the target. Until there is enough data it uses the fixed value.")
 iTargetHit   = input.int(70, "Target DOL Hit Rate (%)", minval = 40, maxval = 95, group = grpL)
 iMinSamples  = input.int(20, "Min Samples per Level", minval = 5, maxval = 500, group = grpL)
-iMinConfs    = input.int(5, "Min Confirmations (of 9)", minval = 0, maxval = 9, group = grpL,
+iMinConfs    = input.int(5, "Custom: Min Confirmations (of 9)", minval = 0, maxval = 9, group = grpL,
      tooltip = "1H bias · 15m bias · 4H bias · order flow · clear path · cross-TF confluence · killzone · within daily range (ADR) · DXY")
 iSigAdaptive = input.bool(true, "Hide Signal Setups with Negative Expectancy", group = grpL)
 iMinSigSamp  = input.int(8, "Min Signals per Setup", minval = 3, maxval = 100, group = grpL)
@@ -1797,22 +1799,33 @@ if nC > 0
 
 array<int> rankIdx = nC > 0 ? convs.sort_indices(order.descending) : noIdx
 
-// learned Confirmation threshold
-int   effMinConv = iMinConv
-// lowest level among 70 / 75 / 80 / 85 / 90 whose measured hit rate reaches the target
-[n70, r70] = f_kRate(3)
+// DOL frequency preset → base gates
+int   baseConv  = iDolMode == "Strict" ? 80 : iDolMode == "Balanced" ? 70 : iDolMode == "More DOLs" ? 60 : iMinConv
+float baseMinPoT = iDolMode == "Strict" ? 60.0 : iDolMode == "Balanced" ? 50.0 : iDolMode == "More DOLs" ? 40.0 : iMinPoT
+int   baseConfs = iDolMode == "Strict" ? 5 : iDolMode == "Balanced" ? 4 : iDolMode == "More DOLs" ? 3 : iMinConfs
+// learned Confirmation threshold: the lowest level from (base − 10) to 90 whose measured
+// hit rate reaches the target. If none reaches it, the base stays (it no longer jumps to 90,
+// which used to hide almost every DOL).
+int   effMinConv = baseConv
+int   bStart = math.max(1, f_kB(math.max(60, baseConv - 10)))
+[n70, r70] = f_kRate(bStart)
 if iThrMode == "Auto (learned)" and n70 >= iMinSamples
-    effMinConv := 90
-    for b = 3 to 7
+    for b = bStart to 7
         [nb, rb] = f_kRate(b)
         if nb >= iMinSamples and rb >= iTargetHit
             effMinConv := 60 + (b - 1) * 5
             break
 [gateN, gateRate] = f_kRate(f_kB(effMinConv))
 
+// why the best target is not a DOL (HUD): the first gate it fails
+f_why(Cand c) =>
+    c.conv < effMinConv ? "score " + str.tostring(c.conv, "#") + "<" + str.tostring(effMinConv) :
+         c.cpot < baseMinPoT ? "PoT " + str.tostring(c.cpot, "#") + "<" + str.tostring(baseMinPoT, "#") + "%" :
+         c.confs < baseConfs ? "✓" + str.tostring(c.confs) + "<" + str.tostring(baseConfs) + "/9" :
+         iUseADR and c.adrR < 0.0 ? "beyond ADR" : c.dist < iMinDist ? "too close" : newsNow ? "news" : "—"
 // quality gate (slack > 0 = looser rule used to KEEP an already active DOL)
 f_gate(Cand c, float slack) =>
-    c.conv > 0 and c.conv >= effMinConv - slack and c.cpot >= iMinPoT - slack and c.confs >= iMinConfs - (slack > 0 ? 1 : 0) and
+    c.conv > 0 and c.conv >= effMinConv - slack and c.cpot >= baseMinPoT - slack and c.confs >= baseConfs - (slack > 0 ? 1 : 0) and
          (not iUseADR or c.adrR >= (slack > 0 ? -0.1 : 0.0)) and (slack > 0 or c.dist >= iMinDist) and (slack > 0 or not newsNow)
 
 var string primKey  = ""
@@ -2360,7 +2373,7 @@ if drawNow
             if live
                 f_hud(1, "◆ " + f_grade(s.conv) + "   " + s.name + " " + s.tf, str.tostring(edge, format.mintick), cAcc, cTxt, cRow)
             else
-                f_hud(1, "◇ WAITING score ≥ " + str.tostring(effMinConv), "best " + s.name + " " + s.tf, cMute, cMute, cRow)
+                f_hud(1, "◇ WAITING · " + s.name + " " + s.tf, f_why(s), cMute, cMute, cRow)
             bool aiReady = aiN >= iMinSamples
             f_hud(2, "PoT AI " + str.tostring(iHorizon) + "b", aiReady ? f_bar(s.cpot) + " " + str.tostring(s.cpot, "#.0") + "%" :
                  "learning · n " + str.tostring(aiN) + " · ~" + str.tostring(s.cpot, "#") + "%", cMute, aiReady ? vc : cMute, cBg)
@@ -2411,7 +2424,7 @@ if drawNow
                 Cand c = cs.get(i)
                 if i != primI and c.conv > 0 and row <= 15
                     f_hud(row, str.tostring(row - 11) + ". " + c.name + " " + c.tf + (c.dir == 1 ? " ↑" : " ↓"),
-                         str.tostring(c.conv, "#") + " · " + str.tostring(c.cpot, "#") + "%", cTxt, c.conv >= iMinConv ? cAcc : cMute, cBg)
+                         str.tostring(c.conv, "#") + " · " + str.tostring(c.cpot, "#") + "%", cTxt, c.conv >= effMinConv ? cAcc : cMute, cBg)
                     row += 1
         if iShowStats
             f_hud(16, "DOL hit ≥" + str.tostring(effMinConv) + (iThrMode == "Fixed" ? "" : " auto"),
