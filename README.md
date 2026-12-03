@@ -122,6 +122,33 @@ Por defecto, el DOL aparece solo con **PoT AI ≥ 60%**, **≥ 5 de 8 confirmaci
 - **Umbral automático corregido.** Antes, si ningún nivel de score llegaba al acierto objetivo, el umbral saltaba a 90 y casi no aparecían DOL. Ahora se queda en el valor del modo, y solo baja hasta 10 puntos si los datos muestran que con menos ya se acierta.
 - **El HUD dice por qué no hay DOL.** Por ejemplo, `◇ WAITING · EQL 15m · score 66<70`, `PoT 44<50%`, `✓3<4/9`, `beyond ADR`, `too close` o `news`.
 
+### 🧲 Reacción en zonas: toques + volumen → probabilidad de DOL
+
+Cuando el precio toca una zona del motor, el indicador abre un "episodio". Las zonas son BFVG, SFVG, order blocks y breakers, en 1H o 15m:
+
+- **Toques:** cuenta el 1º, 2º, 3º… Un toque nuevo solo cuenta si el precio salió de la zona antes.
+- **Volumen:** mide el delta estimado de las velas dentro de la zona, es decir, qué % fue compra y qué % venta.
+- **Resultado:**
+  - **REBOTE:** el precio se aleja 1,5 × ATR de 15m, o llega al DOL activo de ese lado.
+  - **RUPTURA:** una vela cierra al otro lado de la zona.
+  - La vela que decide no entra en la lectura de volumen, para no hacer trampa con el resultado.
+- **Aprendizaje:** guarda cada resultado según los toques (1 / 2 / 3+) y el volumen (a favor / neutro / en contra), separado para cada gráfico.
+- **Lo que ves:** junto a la zona aparece una etiqueta como `BFVG 15m · toque 2 · vol 62 % compra / 38 % venta · ▲ rebote 58 % · ruptura 42 % (n 14) → DOL PDH`.
+- **Alertas:** hay una alerta de toque con la probabilidad (solo si el rebote o la ruptura llega al % que elijas), y `alertcondition` para "Zone touched" y "Zone broken".
+
+**Prueba en XAUUSD de 1m** (≈ 3,5 días, FVG de 15m, 130 episodios):
+
+| | Rebote |
+|---|---|
+| 1er toque | 33 % |
+| 2º toque | 41 % |
+| 3er toque o más (n 10, poca muestra) | 30 % |
+| **Volumen a favor (≥ 55 %)** | **56 %** |
+| Volumen neutro | 35 % |
+| **Volumen en contra** | **22 %** |
+
+Lo que más separa un rebote de una ruptura es **hacia dónde va la mayoría del volumen**. El número de toques pesa menos. Son pocos días de datos: el indicador sigue aprendiendo en tu gráfico.
+
 ### ⚠ Conflicto de dirección
 Si un objetivo **del lado contrario**, con confirmación ≥ 60 y a más de la distancia mínima, tiene **igual o más PoT AI** que el DOL activo:
 - La fila *Engines* del panel cambia a `⚠ CONFLICT ↓ BFVG 1H 85%`.
