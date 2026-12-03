@@ -220,6 +220,14 @@ iAlShock  = input.bool(true, "Avisar: golpe de tipos (bono 2 años)", group = gr
 iAlZone   = input.bool(true, "Avisar: toque de zona (FVG / OB) con su probabilidad", group = grpAl)
 iAlZMin   = input.float(60.0, "   … solo si rebote o ruptura ≥ %", minval = 50.0, maxval = 95.0, step = 5.0, group = grpAl)
 
+grpBot = "🤖 Bot MetaTrader 5 (webhook)"
+iBotOn   = input.bool(false, "Enviar las señales al bot (JSON por webhook)", group = grpBot,
+     tooltip = "Las señales COMPRA / VENTA, el TP que sigue al DOL y los cierres salen también como JSON en 'Cualquier llamada a alert()'. Ponle a esa alerta la URL webhook de tu puente (carpeta bot-metatrader). El bot de MT5 solo opera con este JSON.")
+iBotKey  = input.string("", "Clave del bot (la misma del puente)", group = grpBot,
+     tooltip = "Inventa una clave larga (ej. 24 letras y números). La misma va en el puente. NO uses tu contraseña del bróker ni de TradingView.")
+iBotTest = input.bool(false, "Enviar una señal de PRUEBA (no opera)", group = grpBot,
+     tooltip = "Al crear la alerta envía un mensaje 'test' en la primera vela cerrada en tiempo real: sirve para comprobar que TradingView → puente → MT5 funciona. El bot solo lo escribe en su registro.")
+
 grpC = "🎨 Theme"
 cAcc  = input.color(#F0A830, "Accent (amber)", group = grpC)
 cBear = input.color(#E0705A, "Bearish", group = grpC)
@@ -2214,6 +2222,8 @@ var float  tEntry = na
 var float  tSL    = na
 var float  tTP    = na
 var int    tBar   = na
+var int    tTime  = na          // entry bar time: trade id for the MT5 bot
+var int    tDirB  = 0           // direction of the last trade (for the bot's close message)
 var label  tLbl   = na
 var line   tLe    = na
 var line   tLs    = na
@@ -2341,6 +2351,8 @@ if iShowSig and barstate.isconfirmed and inLearn
             tSL    := slP
             tTP    := activeLvl
             tBar   := bar_index
+            tTime  := time
+            tDirB  := armDir
             sigEntry := tEntry
             sigSL    := tSL
             sigTP    := tTP
@@ -2658,6 +2670,30 @@ if iAlSig and (evBuy or evSell)
     alert("🔔 " + syminfo.ticker + " · " + (evSell ? "VENTA" : "COMPRA") + " @ " + str.tostring(sigEntry, format.mintick) +
          " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick) +
          (na(vwMid) ? "" : " · VWAP " + str.tostring(vwMid, format.mintick)), alert.freq_once_per_bar_close)
+// ── MT5 bot: machine-readable JSON (entry · TP follows the DOL · close)
+f_num(float v) =>
+    na(v) ? "0" : str.tostring(v, format.mintick)
+f_bot(string ev, int side, float en, float sl, float tp, string why) =>
+    string aCode = asset == 1 ? "nasdaq" : asset == 2 ? "bitcoin" : "gold"
+    "{\"bot\":\"DOL\",\"key\":\"" + iBotKey + "\",\"ev\":\"" + ev + "\",\"side\":\"" + (side == 1 ? "buy" : side == -1 ? "sell" : "") +
+         "\",\"sym\":\"" + syminfo.ticker + "\",\"asset\":\"" + aCode + "\",\"id\":\"" + (na(tTime) ? "0" : str.tostring(int(tTime / 1000))) +
+         "\",\"entry\":" + f_num(en) + ",\"sl\":" + f_num(sl) + ",\"tp\":" + f_num(tp) + ",\"why\":\"" + why +
+         "\",\"price\":" + f_num(close) + ",\"msg\":\"DOL bot " + ev + " " + (side == 1 ? "COMPRA" : side == -1 ? "VENTA" : "") + " " + syminfo.ticker + "\"}"
+var float botTp     = na
+var bool  botTested = false
+if iBotOn
+    if evBuy or evSell
+        alert(f_bot("entry", evBuy ? 1 : -1, sigEntry, sigSL, sigTP, ""), alert.freq_once_per_bar_close)
+        botTp := sigTP
+    else if tDir != 0 and tShown and not na(botTp) and not na(tTP) and tTP != botTp and barstate.isconfirmed
+        alert(f_bot("tp_move", tDir, tEntry, tSL, tTP, ""), alert.freq_once_per_bar_close)
+        botTp := tTP
+    if evTP or evSL or evInval
+        alert(f_bot("close", tDirB, tEntry, tSL, tTP, evTP ? "tp" : evSL ? "sl" : "invalid"), alert.freq_once_per_bar_close)
+        botTp := na
+    if iBotTest and not botTested and barstate.isrealtime and barstate.isconfirmed
+        alert(f_bot("test", 0, close, na, na, ""), alert.freq_once_per_bar_close)
+        botTested := true
 if iAlShock and mShockStart
     alert("🔔 " + syminfo.ticker + " · golpe de tipos: 2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → " + assetLow + " " +
          (mShockDir == 1 ? "▲" : "▼") + " · no perseguir: esperar la barrida", alert.freq_once_per_bar_close)

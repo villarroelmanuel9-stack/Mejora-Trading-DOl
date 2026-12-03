@@ -449,6 +449,20 @@ Revisé [luxalgo.com/library](https://www.luxalgo.com/library/), que tiene 855 i
 
 ---
 
+## 🤖 Bot para MetaTrader 5 (carpeta `bot-metatrader/`)
+
+El indicador envía sus señales por **webhook** a un pequeño **puente** que corre en tu PC (`puente_dol.py`, Python sin dependencias). El EA **`DOL_Bot.mq5`** las lee cada segundo y opera en MT5:
+
+- **COMPRA / VENTA:** abre con SL y TP.
+- **TP:** lo mueve cuando cambia el DOL.
+- **Cierre:** cierra la posición si el DOL se invalida.
+
+Tiene sus propias reglas de riesgo: % de riesgo por operación, máximo de operaciones y de pérdida por día, filtro de spread, no persigue el precio y **solo opera en DEMO** si no lo cambias.
+
+Guía paso a paso: [`bot-metatrader/README.md`](./bot-metatrader/README.md).
+
+---
+
 ## 🔌 MetaTrader MCP Server (carpeta `metatrader-mcp-server/`)
 
 Copia del proyecto open source [ariadng/metatrader-mcp-server](https://github.com/ariadng/metatrader-mcp-server) (licencia MIT, commit `bd2ff59`). Es un **puente entre Claude y MetaTrader 5**: deja ver la cuenta, las posiciones, los precios y el historial desde Claude.
