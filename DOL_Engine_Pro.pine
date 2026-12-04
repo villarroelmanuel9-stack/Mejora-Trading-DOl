@@ -211,6 +211,10 @@ iZrSep   = input.float(0.25, "   New Touch After Leaving By (× Engine B ATR)", 
 iZrDom   = input.float(55.0, "   Volume Majority ≥ %", minval = 50.0, maxval = 80.0, step = 1.0, group = grpZr)
 
 grpAl = "🔔 Alertas (qué avisa 'Cualquier llamada a alert()')"
+iAlFmt    = input.string("Texto", "Formato de los avisos", options = ["Texto", "Telegram"], group = grpAl,
+     tooltip = "Texto: mensaje normal (app, correo, pop-up). Telegram: cada aviso sale listo para la API de Telegram. En la alerta marca Webhook URL y pon https://api.telegram.org/bot<TU_TOKEN>/sendMessage — el token va SOLO en esa URL, nunca aquí.")
+iTgChat   = input.string("", "   Telegram chat_id", group = grpAl,
+     tooltip = "Tu número de chat (te lo da @userinfobot). Para un grupo o canal empieza con -100. Antes, escríbele /start a tu bot.")
 iAlDol    = input.bool(true, "Avisar: DOL nuevo (con PoT)", group = grpAl)
 iAlMinPot = input.float(0.0, "   … solo si PoT AI ≥ %", minval = 0.0, maxval = 95.0, step = 5.0, group = grpAl,
      tooltip = "0 = todo DOL nuevo que pase los filtros de calidad. Ej.: 60 = solo DOL con PoT AI de 60 % o más.")
@@ -2660,16 +2664,67 @@ alertcondition(evZrTouch, "Zone touched (FVG / OB)", "DOL Engine Pro · price to
 alertcondition(evZrBreak, "Zone broken (FVG / OB)", "DOL Engine Pro · an FVG / OB zone broke on {{ticker}}")
 alertcondition(mShockStart, "Rates shock (2Y)",    "DOL Engine Pro · rates shock in the 2Y yield on {{ticker}}")
 
+// ── alert text: plain, or a Telegram Bot API JSON body (webhook → api.telegram.org/bot<token>/sendMessage)
+f_px(float v) =>
+    na(v) ? "—" : str.tostring(v, format.mintick)
+f_esc(string s0) =>
+    string r = str.replace_all(s0, "&", "&amp;")
+    r := str.replace_all(r, "<", "&lt;")
+    r := str.replace_all(r, ">", "&gt;")
+    r := str.replace_all(r, "\\", "/")
+    str.replace_all(r, "\"", "'")
+f_out(string title, string body) =>
+    string clk = str.format_time(time_close, "HH:mm", "America/Santiago") + " Chile · " + f_tfName(timeframe.period)
+    if iAlFmt == "Telegram"
+        string t = "<b>" + f_esc(title) + "</b>\n" + f_esc(body + "\n🕒 " + clk)
+        "{\"chat_id\":\"" + iTgChat + "\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true,\"text\":\"" + str.replace_all(t, "\n", "\\n") + "\"}"
+    else
+        title + "\n" + body + "\n🕒 " + clk
+f_yn(bool b) =>
+    b ? "✔" : "✖"
+f_arrow(int b) =>
+    b == 1 ? "▲" : b == -1 ? "▼" : "◆"
+// everything known about a DOL, for the "new DOL" notification
+f_dolMsg(Cand p) =>
+    float edge = f_edge(p)
+    float dPts = math.abs(edge - close)
+    string b = "Objetivo: " + p.name + " " + p.tf + " @ " + f_px(edge) + (p.zone ? "  (zona " + f_px(p.btm) + " – " + f_px(p.top) + ")" : "")
+    b += "\nPrecio: " + f_px(close) + " · distancia " + str.tostring(dPts, format.mintick) + " (" + str.tostring(p.dist, "#.0") + "× ATR " + tfBName + ")"
+    b += "\nPoT AI: " + str.tostring(p.cpot, "#") + "% · Score " + str.tostring(p.conv, "#") + "/100 (" + f_grade(p.conv) + ") · confirmaciones " + str.tostring(p.confs) + "/9"
+    b += "\nSesgo: 4H " + f_arrow(biasC) + " · 1H " + f_arrow(biasA) + " · 15m " + f_arrow(biasB)
+    b += "\n4H " + f_yn(biasC == p.dir) + " 1H " + f_yn(biasA == p.dir) + " 15m " + f_yn(biasB == p.dir) + " · flujo " + f_yn(p.dir == 1 ? flowPct >= 55 : flowPct <= 45) +
+         " · confluencia " + f_yn(p.merged > 0 or p.tier >= 3) + " · killzone " + f_yn(inKZ) + " · ADR " + f_yn(p.adrR >= 0) + " · DXY " + f_yn(p.dxyA >= 0.2)
+    b += "\nFlujo de órdenes: " + str.tostring(flowPct, "#") + "% compra" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid) + (close >= vwMid ? " (precio sobre)" : " (precio bajo)"))
+    b += drvOk ? "\nMacro: " + (dxOk ? "DXY " : "") + (macOk ? "+ macro " : "") + str.tostring(100.0 * drvScore * p.dir, "+#;-#") + " a favor" +
+         (mVxOk ? " · VIX " + str.tostring(mVxv, "#.0") : "") + (mY2Ok ? " · 2Y " + str.tostring(mY2Day, "+#.0;-#.0") + " pb" : "") + (macShock ? " · ⚡ golpe de tipos" : "") : ""
+    if oppI >= 0
+        Cand o = cs.get(oppI)
+        b += "\nLado opuesto: " + o.name + " " + o.tf + " @ " + f_px(f_edge(o)) + " · " + str.tostring(o.cpot, "#") + "%" + (conflict ? "  ⚠ CONFLICTO" : "")
+    if nC > 0
+        for k = 0 to nC - 1
+            int ri = rankIdx.get(k)
+            Cand q = cs.get(ri)
+            if ri != primI and q.dir == p.dir and q.conv > 0 and math.abs(f_edge(q) - close) > dPts
+                b += "\nSiguiente: " + q.name + " " + q.tf + " @ " + f_px(f_edge(q)) + " · " + str.tostring(q.cpot, "#") + "%"
+                break
+    if zrSide != 0
+        b += "\nZona: " + zrName + " toque " + str.tostring(zrTouch) + " · vol " + str.tostring(zrDom, "#") + "% compra · rebote " + str.tostring(zrP, "#") + "%"
+    if iUseCal and not na(evMins) and evMins <= 180 and evMins >= -iNewsPost
+        b += "\n📰 " + evName + (evMins >= 0 ? " en " + str.tostring(evMins, "#") + " min" : " hace " + str.tostring(-evMins, "#") + " min")
+    b += "\nEducativo, no es asesoría."
+    b
+
 if iAlDol and evNew and primI >= 0
     Cand p = cs.get(primI)
     if p.cpot >= iAlMinPot
-        alert("🔔 " + syminfo.ticker + " · DOL nuevo " + (p.dir == 1 ? "▲ " : "▼ ") + p.name + " " + p.tf + " @ " + str.tostring(f_edge(p), format.mintick) +
-             " · PoT AI " + str.tostring(p.cpot, "#") + "% · Score " + str.tostring(p.conv, "#") + "/100 (" + str.tostring(p.confs) + "/9)" +
-             " · precio " + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)
+        alert(f_out("🎯 DOL NUEVO " + (p.dir == 1 ? "▲ " : "▼ ") + syminfo.ticker + " · " + instName, f_dolMsg(p)), alert.freq_once_per_bar_close)
 if iAlSig and (evBuy or evSell)
-    alert("🔔 " + syminfo.ticker + " · " + (evSell ? "VENTA" : "COMPRA") + " @ " + str.tostring(sigEntry, format.mintick) +
-         " · SL " + str.tostring(sigSL, format.mintick) + " · TP " + str.tostring(sigTP, format.mintick) +
-         (na(vwMid) ? "" : " · VWAP " + str.tostring(vwMid, format.mintick)), alert.freq_once_per_bar_close)
+    float rrA = math.abs(sigEntry - sigSL) > 0 ? math.abs(sigTP - sigEntry) / math.abs(sigEntry - sigSL) : 0.0
+    alert(f_out((evSell ? "🔻 VENTA " : "🟢 COMPRA ") + syminfo.ticker + " · " + instName,
+         "Entrada " + f_px(sigEntry) + " · SL " + f_px(sigSL) + " · TP (DOL) " + f_px(sigTP) + " · RR " + str.tostring(rrA, "#.0") +
+         "\nSeguridad ★" + str.tostring(tStars) + "/5" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid)) +
+         (primI >= 0 ? "\nDOL: " + cs.get(primI).name + " " + cs.get(primI).tf + " · PoT AI " + str.tostring(cs.get(primI).cpot, "#") + "%" : "") +
+         "\nRiesgo máx. 1 %. Educativo, no es asesoría."), alert.freq_once_per_bar_close)
 // ── MT5 bot: machine-readable JSON (entry · TP follows the DOL · close)
 f_num(float v) =>
     na(v) ? "0" : str.tostring(v, format.mintick)
@@ -2695,11 +2750,12 @@ if iBotOn
         alert(f_bot("test", 0, close, na, na, ""), alert.freq_once_per_bar_close)
         botTested := true
 if iAlShock and mShockStart
-    alert("🔔 " + syminfo.ticker + " · golpe de tipos: 2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → " + assetLow + " " +
-         (mShockDir == 1 ? "▲" : "▼") + " · no perseguir: esperar la barrida", alert.freq_once_per_bar_close)
+    alert(f_out("⚡ GOLPE DE TIPOS · " + syminfo.ticker, "2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → " + assetLow + " " +
+         (mShockDir == 1 ? "▲" : "▼") + "\nNo perseguir: esperar la barrida."), alert.freq_once_per_bar_close)
 if iAlZone and evZrTouch and not na(zrP) and math.max(zrP, 100.0 - zrP) >= iAlZMin
-    alert("🔔 " + syminfo.ticker + " · " + zrName + " tocado (" + str.tostring(zrTouch) + "º) · " +
-         (zrP >= 50.0 ? (zrSide == 1 ? "rebote ▲ " : "rebote ▼ ") + str.tostring(zrP, "#") : "ruptura " + (zrSide == 1 ? "▼ " : "▲ ") + str.tostring(100.0 - zrP, "#")) +
-         "% · volumen " + str.tostring(zrDom, "#") + "% compra · precio " + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)
+    alert(f_out("🧲 ZONA TOCADA · " + syminfo.ticker, zrName + " · toque " + str.tostring(zrTouch) + " · zona " + f_px(zrB) + " – " + f_px(zrT) +
+         "\n" + (zrP >= 50.0 ? (zrSide == 1 ? "Rebote ▲ " : "Rebote ▼ ") + str.tostring(zrP, "#") : "Ruptura " + (zrSide == 1 ? "▼ " : "▲ ") + str.tostring(100.0 - zrP, "#")) +
+         "% · volumen " + str.tostring(zrDom, "#") + "% compra / " + str.tostring(100.0 - zrDom, "#") + "% venta" +
+         "\nPrecio " + f_px(close)), alert.freq_once_per_bar_close)
 if iAlHit and evSwept
-    alert("🔔 " + syminfo.ticker + " · DOL alcanzado: " + sweptName, alert.freq_once_per_bar_close)
+    alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close)), alert.freq_once_per_bar_close)

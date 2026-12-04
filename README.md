@@ -323,20 +323,79 @@ la fila **DXY · Macro** del HUD muestra `M ▲/▼/⚡` con la puntuación, y l
 2Y, Fed, VIX y S&P. Alerta: *Avisar: golpe de tipos* (grupo 🔔 Alertas) o la condición fija *Rates shock (2Y)*.
 
 ## 🔔 Alertas
-**Para que te avise cuando aparece un DOL con su PoT:** en TradingView, Alt + A → Condición **DOL Gold Pro** →
+**Para que te avise cuando aparece un DOL con su PoT:** en TradingView, Alt + A → Condición **DOL Pro** →
 **"Cualquier llamada a la función alert()"** → activa "Notificación en la app" → Crear. En los ajustes del
 indicador, grupo **🔔 Alertas**, eliges qué manda ese aviso:
 
-| Ajuste | Mensaje de ejemplo |
+| Ajuste | Qué trae el aviso |
 |---|---|
-| Avisar: DOL nuevo (con PoT) · *solo si PoT AI ≥ %* | `🔔 XAUUSD · DOL nuevo ▼ EQL 15m @ 3557 · PoT AI 62% · Score 85/100 (6/9) · precio 3602` |
-| Avisar: señales COMPRA / VENTA | `🔔 XAUUSD · COMPRA @ 3590 · SL 3578 · TP 3625` |
-| Avisar: DOL alcanzado | `🔔 XAUUSD · DOL alcanzado: PDL` |
+| Avisar: DOL nuevo (con PoT) · *solo si PoT AI ≥ %* | Ficha completa del DOL (ver abajo) |
+| Avisar: señales COMPRA / VENTA | Entrada, SL, TP (el DOL), RR, seguridad ★, VWAP y el DOL con su PoT |
+| Avisar: golpe de tipos | Movimiento del 2Y y hacia dónde empuja al activo |
+| Avisar: zona tocada | Zona, nº de toque, % de rebote o ruptura y volumen compra/venta |
+| Avisar: DOL alcanzado | Qué liquidez se tomó, el nivel y el precio |
+
+Todos los avisos terminan con la **hora de Chile** y la temporalidad del gráfico.
 
 Para recibir solo los DOL, deja activado únicamente el primero. La alerta guarda los ajustes del momento en
 que la creas: si los cambias, vuelve a crearla. También están las alertas fijas (`alertcondition`):
 *DOL ≥ threshold active*, *DOL target reached*, *BUY/SELL at DOL*, *Signal TP/SL/invalidated*, *DOL conflict*
 y *BOS / MSS* (con mensaje genérico, sin PoT).
+
+### 📲 Avisos a Telegram (sin servidor)
+
+TradingView le manda el aviso **directo a la API de Telegram**: no hace falta PC encendida ni programa extra.
+
+Ejemplo de lo que te llega cuando aparece un DOL:
+
+```
+🎯 DOL NUEVO ▲ XAUUSD · Oro
+Objetivo: BSL 1H @ 4232.50  (zona 4230.10 – 4232.50)
+Precio: 4218.40 · distancia 14.10 (1.6× ATR 15m)
+PoT AI: 64% · Score 78/100 (B+) · confirmaciones 6/9
+Sesgo: 4H ▲ · 1H ▲ · 15m ◆
+4H ✔ 1H ✔ 15m ✖ · flujo ✔ · confluencia ✔ · killzone ✔ · ADR ✔ · DXY ✖
+Flujo de órdenes: 61% compra · VWAP 4215.20 (precio sobre)
+Macro: DXY + macro +22 a favor · VIX 15.8 · 2Y -3.1 pb
+Lado opuesto: SSL 15m @ 4201.00 · 31%
+Siguiente: PDH 1D @ 4248.00 · 42%
+Zona: BFVG 1m toque 2 · vol 63% compra · rebote 71%
+📰 CPI en 45 min
+Educativo, no es asesoría.
+🕒 10:42 Chile · 1m
+```
+
+(Los números son de ejemplo.) Las líneas de macro, lado opuesto, siguiente objetivo, zona y noticia
+salen solo cuando hay dato.
+
+**Configuración (una sola vez):**
+
+1. **Crea tu bot:** en Telegram abre **@BotFather** → `/newbot` → ponle nombre. Te da un **token**
+   (algo como `123456:ABC-…`). **Guárdalo tú; no lo pegues en ningún chat, ni aquí ni en el indicador.**
+2. **Habla con tu bot:** búscalo por su nombre y mándale `/start` (si no, Telegram no le deja escribirte).
+3. **Tu chat_id:** escríbele a **@userinfobot**; te responde con tu `Id` (un número). Para un grupo o canal,
+   agrega tu bot ahí; el id empieza con `-100`.
+4. **TradingView:** activa la **verificación en dos pasos** (Perfil → Ajustes → Seguridad). Es obligatoria
+   para usar webhooks, y los webhooks necesitan un plan de pago (Essential sirve).
+5. **Indicador:** ajustes → **🔔 Alertas** → *Formato de los avisos* = **Telegram** y *Telegram chat_id* = tu número.
+   Deja activados los avisos que quieras recibir (para solo DOL, deja únicamente *DOL nuevo*).
+6. **Crea la alerta** en el gráfico (Alt + A):
+   - Condición: **DOL Pro** → **Cualquier llamada a la función alert()**.
+   - Notificaciones → marca **URL del webhook** y escribe:
+     `https://api.telegram.org/bot<TU_TOKEN>/sendMessage`
+     (reemplaza `<TU_TOKEN>` por el token de BotFather, sin los signos `< >`).
+   - Crear.
+7. Listo: al cerrar la vela en que aparece un DOL te llega el mensaje.
+
+**Bueno saber:**
+
+- Una alerta guarda los ajustes que tenía el indicador al crearla. Si cambias algo, **vuelve a crearla**.
+- Una alerta vigila **un símbolo**. Para oro, Nasdaq y Bitcoin crea una en cada gráfico.
+- Con formato *Telegram*, el aviso que ves en la app de TradingView se ve como JSON. Es normal: el texto bonito llega a Telegram.
+- **Bot MT5 a la vez:** crea **dos alertas** del mismo indicador, una con la URL de Telegram y otra con la del
+  puente (`…/tv`). El puente ignora los mensajes de Telegram, y Telegram rechaza en silencio el JSON del bot.
+- Si no llega nada: revisa que le mandaste `/start` al bot, que el chat_id es correcto y el *Registro de alertas*
+  de TradingView (muestra si el webhook falló).
 
 ## 📊 Nasdaq 100 y Bitcoin: qué los mueve y cómo los lee el indicador
 
