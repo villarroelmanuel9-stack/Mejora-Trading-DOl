@@ -385,7 +385,23 @@ salen solo cuando hay dato.
      `https://api.telegram.org/bot<TU_TOKEN>/sendMessage`
      (reemplaza `<TU_TOKEN>` por el token de BotFather, sin los signos `< >`).
    - Crear.
-7. Listo: al cerrar la vela en que aparece un DOL te llega el mensaje.
+7. **Prueba:** activa *Enviar un aviso de PRUEBA*, crea la alerta y espera a que cierre la vela: te llega
+   `✅ PRUEBA … TradingView → Telegram funciona`. Luego apaga la prueba y **vuelve a crear la alerta**.
+8. Listo: al cerrar la vela en que aparece un DOL te llega el mensaje.
+
+**Si no funciona, prueba por partes (en el navegador, con tu token en lugar de `<TU_TOKEN>`):**
+
+| Prueba | Si responde… | Qué pasa |
+|---|---|---|
+| `https://api.telegram.org/bot<TU_TOKEN>/getMe` | `"ok":true` | El token está bien |
+| | `401 Unauthorized` / `Not Found` | Token mal copiado: falta `bot` delante, sobra un espacio, o se cortó. En @BotFather → `/mybots` → tu bot → *API Token* lo copias de nuevo |
+| `…/sendMessage?chat_id=<TU_ID>&text=hola` | llega "hola" | Token y chat_id bien: el problema está en TradingView |
+| | `chat not found` | No le mandaste `/start` a tu bot, o el chat_id no es el tuyo |
+| | `bot was blocked by the user` | Desbloquea el bot en Telegram |
+
+Si el navegador funciona pero no llega nada desde TradingView: mira el **Registro de alertas** (si dice que el
+webhook falló, revisa la URL), confirma que la 2FA está activa, que el plan permite webhooks y que creaste la
+alerta **después** de poner el formato Telegram y el chat_id.
 
 **Bueno saber:**
 

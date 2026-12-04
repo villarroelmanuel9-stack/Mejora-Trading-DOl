@@ -215,6 +215,8 @@ iAlFmt    = input.string("Texto", "Formato de los avisos", options = ["Texto", "
      tooltip = "Texto: mensaje normal (app, correo, pop-up). Telegram: cada aviso sale listo para la API de Telegram. En la alerta marca Webhook URL y pon https://api.telegram.org/bot<TU_TOKEN>/sendMessage — el token va SOLO en esa URL, nunca aquí.")
 iTgChat   = input.string("", "   Telegram chat_id", group = grpAl,
      tooltip = "Tu número de chat (te lo da @userinfobot). Para un grupo o canal empieza con -100. Antes, escríbele /start a tu bot.")
+iTgTest   = input.bool(false, "   Enviar un aviso de PRUEBA", group = grpAl,
+     tooltip = "Manda un solo mensaje de prueba al cerrar la próxima vela, para comprobar TradingView → Telegram sin esperar un DOL. Actívalo, crea la alerta, y después apágalo y vuelve a crear la alerta.")
 iAlDol    = input.bool(true, "Avisar: DOL nuevo (con PoT)", group = grpAl)
 iAlMinPot = input.float(0.0, "   … solo si PoT AI ≥ %", minval = 0.0, maxval = 95.0, step = 5.0, group = grpAl,
      tooltip = "0 = todo DOL nuevo que pase los filtros de calidad. Ej.: 60 = solo DOL con PoT AI de 60 % o más.")
@@ -2677,7 +2679,7 @@ f_out(string title, string body) =>
     string clk = str.format_time(time_close, "HH:mm", "America/Santiago") + " Chile · " + f_tfName(timeframe.period)
     if iAlFmt == "Telegram"
         string t = "<b>" + f_esc(title) + "</b>\n" + f_esc(body + "\n🕒 " + clk)
-        "{\"chat_id\":\"" + iTgChat + "\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true,\"text\":\"" + str.replace_all(t, "\n", "\\n") + "\"}"
+        "{\"chat_id\":\"" + str.trim(iTgChat) + "\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true,\"text\":\"" + str.replace_all(t, "\n", "\\n") + "\"}"
     else
         title + "\n" + body + "\n🕒 " + clk
 f_yn(bool b) =>
@@ -2759,3 +2761,7 @@ if iAlZone and evZrTouch and not na(zrP) and math.max(zrP, 100.0 - zrP) >= iAlZM
          "\nPrecio " + f_px(close)), alert.freq_once_per_bar_close)
 if iAlHit and evSwept
     alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close)), alert.freq_once_per_bar_close)
+var bool tgTested = false
+if iTgTest and not tgTested and barstate.isrealtime and barstate.isconfirmed
+    alert(f_out("✅ PRUEBA · " + syminfo.ticker + " · " + instName, "TradingView → Telegram funciona." + (iAlFmt == "Telegram" and iTgChat == "" ? "\n⚠ Falta el chat_id." : "") + "\nPrecio " + f_px(close)), alert.freq_once_per_bar_close)
+    tgTested := true
