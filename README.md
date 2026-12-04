@@ -350,7 +350,8 @@ Ejemplo de lo que te llega cuando aparece un DOL:
 
 ```
 🎯 DOL NUEVO ▲ XAUUSD · Oro
-Objetivo: BSL 1H @ 4232.50  (zona 4230.10 – 4232.50)
+◆ B  BFVG  ⊕2  1H  76.8%  ✓5/9
+Objetivo: BFVG 1H @ 4232.50  (zona 4230.10 – 4232.50) · creado hace 1015 velas · ⊕2 niveles juntos
 Precio: 4218.40 · distancia 14.10 (1.6× ATR 15m)
 PoT AI: 64% · Score 78/100 (B+) · confirmaciones 6/9
 Sesgo: 4H ▲ · 1H ▲ · 15m ◆
@@ -365,7 +366,8 @@ Educativo, no es asesoría.
 🕒 10:42 Chile · 1m
 ```
 
-(Los números son de ejemplo.) Las líneas de macro, lado opuesto, siguiente objetivo, zona y noticia
+(Los números son de ejemplo.) La primera línea es la misma etiqueta del DOL n.º 1 en el gráfico
+(nota, nombre, ⊕ niveles fusionados, temporalidad, PoT AI y confirmaciones). Las líneas de macro, lado opuesto, siguiente objetivo, zona y noticia
 salen solo cuando hay dato.
 
 **Configuración (una sola vez):**

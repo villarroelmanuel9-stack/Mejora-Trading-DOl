@@ -2690,7 +2690,10 @@ f_arrow(int b) =>
 f_dolMsg(Cand p) =>
     float edge = f_edge(p)
     float dPts = math.abs(edge - close)
-    string b = "Objetivo: " + p.name + " " + p.tf + " @ " + f_px(edge) + (p.zone ? "  (zona " + f_px(p.btm) + " – " + f_px(p.top) + ")" : "")
+    int    age  = int((time - p.t) / (timeframe.in_seconds(timeframe.period) * 1000))
+    string b = "◆ " + f_grade(p.conv) + "  " + p.name + (p.merged > 0 ? "  ⊕" + str.tostring(p.merged) : "") + "  " + p.tf + "  " + str.tostring(p.cpot, "#.0") + "%  ✓" + str.tostring(p.confs) + "/9" + (conflict ? "  ⚠" : "")
+    b += "\nObjetivo: " + p.name + " " + p.tf + " @ " + f_px(edge) + (p.zone ? "  (zona " + f_px(p.btm) + " – " + f_px(p.top) + ")" : "") +
+         " · creado hace " + str.tostring(age) + " velas" + (p.merged > 0 ? " · ⊕" + str.tostring(p.merged) + " niveles juntos" : "")
     b += "\nPrecio: " + f_px(close) + " · distancia " + str.tostring(dPts, format.mintick) + " (" + str.tostring(p.dist, "#.0") + "× ATR " + tfBName + ")"
     b += "\nPoT AI: " + str.tostring(p.cpot, "#") + "% · Score " + str.tostring(p.conv, "#") + "/100 (" + f_grade(p.conv) + ") · confirmaciones " + str.tostring(p.confs) + "/9"
     b += "\nSesgo: 4H " + f_arrow(biasC) + " · 1H " + f_arrow(biasA) + " · 15m " + f_arrow(biasB)
