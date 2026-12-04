@@ -211,10 +211,12 @@ iZrSep   = input.float(0.25, "   New Touch After Leaving By (× Engine B ATR)", 
 iZrDom   = input.float(55.0, "   Volume Majority ≥ %", minval = 50.0, maxval = 80.0, step = 1.0, group = grpZr)
 
 grpAl = "🔔 Alertas (qué avisa 'Cualquier llamada a alert()')"
-iAlFmt    = input.string("Texto", "Formato de los avisos", options = ["Texto", "Telegram"], group = grpAl,
-     tooltip = "Texto: mensaje normal (app, correo, pop-up). Telegram: cada aviso sale listo para la API de Telegram. En la alerta marca Webhook URL y pon https://api.telegram.org/bot<TU_TOKEN>/sendMessage — el token va SOLO en esa URL, nunca aquí.")
+iAlFmt    = input.string("Texto", "Formato de los avisos", options = ["Texto", "Telegram", "Telegram + foto"], group = grpAl,
+     tooltip = "Texto: mensaje normal (app, correo, pop-up). Telegram: cada aviso sale listo para la API de Telegram; en la alerta marca Webhook URL y pon https://api.telegram.org/bot<TU_TOKEN>/sendMessage — el token va SOLO en esa URL, nunca aquí. Telegram + foto: además manda las velas y los niveles para que el programa telegram/foto_dol.py publique una imagen del gráfico; la Webhook URL es la de tu túnel + /tg/<clave>.")
 iTgChat   = input.string("", "   Telegram chat_id", group = grpAl,
      tooltip = "Tu número de chat (te lo da @userinfobot). Para un grupo o canal empieza con -100. Antes, escríbele /start a tu bot.")
+iTgBars   = input.int(60, "   Velas en la foto", minval = 20, maxval = 120, group = grpAl,
+     tooltip = "Solo con 'Telegram + foto': cuántas velas manda el indicador para que el programa foto_dol.py dibuje el gráfico. Si las fotos no llegan, baja este número.")
 iTgTest   = input.bool(false, "   Enviar un aviso de PRUEBA", group = grpAl,
      tooltip = "Manda un solo mensaje de prueba al cerrar la próxima vela, para comprobar TradingView → Telegram sin esperar un DOL. Actívalo, crea la alerta, y después apágalo y vuelve a crear la alerta.")
 iAlDol    = input.bool(true, "Avisar: DOL nuevo (con PoT)", group = grpAl)
@@ -2675,11 +2677,25 @@ f_esc(string s0) =>
     r := str.replace_all(r, ">", "&gt;")
     r := str.replace_all(r, "\\", "/")
     str.replace_all(r, "\"", "'")
-f_out(string title, string body) =>
+// "Telegram + foto": the last candles (in ticks from the close) and the levels to draw, for telegram/foto_dol.py
+f_bars(int n0) =>
+    int    n  = math.min(n0, bar_index + 1)
+    float  tk = syminfo.mintick
+    string s1 = ""
+    for i = n - 1 to 0
+        s1 += (i == n - 1 ? "" : ";") + str.tostring(math.round((open[i] - close) / tk)) + "," + str.tostring(math.round((high[i] - close) / tk)) + "," +
+             str.tostring(math.round((low[i] - close) / tk)) + "," + str.tostring(math.round((close[i] - close) / tk))
+    s1
+f_lv(string k, float v, float v2, string nm) =>
+    na(v) ? "" : ";" + k + "|" + str.tostring(v, format.mintick) + "|" + (na(v2) ? "" : str.tostring(v2, format.mintick)) + "|" + str.replace_all(str.replace_all(nm, "|", "/"), ";", ",")
+f_out(string title, string body, string lv) =>
     string clk = str.format_time(time_close, "HH:mm", "America/Santiago") + " Chile · " + f_tfName(timeframe.period)
-    if iAlFmt == "Telegram"
-        string t = "<b>" + f_esc(title) + "</b>\n" + f_esc(body + "\n🕒 " + clk)
-        "{\"chat_id\":\"" + str.trim(iTgChat) + "\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true,\"text\":\"" + str.replace_all(t, "\n", "\\n") + "\"}"
+    if iAlFmt != "Texto"
+        string t   = "<b>" + f_esc(title) + "</b>\n" + f_esc(body + "\n🕒 " + clk)
+        string img = iAlFmt == "Telegram + foto" ? ",\"dol\":{\"sym\":\"" + syminfo.ticker + "\",\"tf\":\"" + f_tfName(timeframe.period) + "\",\"clk\":\"" + clk +
+             "\",\"tick\":" + str.tostring(syminfo.mintick, "0.##########") + ",\"px\":" + str.tostring(close, format.mintick) +
+             ",\"bars\":\"" + f_bars(iTgBars) + "\",\"lv\":\"" + f_esc(lv) + "\"}" : ""
+        "{\"chat_id\":\"" + str.trim(iTgChat) + "\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true,\"text\":\"" + str.replace_all(t, "\n", "\\n") + "\"" + img + "}"
     else
         title + "\n" + body + "\n🕒 " + clk
 f_yn(bool b) =>
@@ -2719,17 +2735,36 @@ f_dolMsg(Cand p) =>
     b += "\nEducativo, no es asesoría."
     b
 
+f_dolLv(Cand p) =>
+    float  dPts = math.abs(f_edge(p) - close)
+    string l = f_lv("dol", f_edge(p), na, "DOL " + f_grade(p.conv) + " " + p.name + (p.merged > 0 ? " ⊕" + str.tostring(p.merged) : "") + " " + p.tf + " " + str.tostring(p.cpot, "#.0") + "%")
+    l += p.zone ? f_lv("zone", p.top, p.btm, p.name + " " + p.tf) : ""
+    if oppI >= 0
+        Cand o = cs.get(oppI)
+        l += f_lv("opp", f_edge(o), na, o.name + " " + o.tf + " " + str.tostring(o.cpot, "#") + "%")
+    if nC > 0
+        for k = 0 to nC - 1
+            int ri = rankIdx.get(k)
+            Cand q = cs.get(ri)
+            if ri != primI and q.dir == p.dir and q.conv > 0 and math.abs(f_edge(q) - close) > dPts
+                l += f_lv("nxt", f_edge(q), na, q.name + " " + q.tf + " " + str.tostring(q.cpot, "#") + "%")
+                break
+    l += zrSide != 0 ? f_lv("zr", zrT, zrB, zrName) : ""
+    l += f_lv("vwap", vwMid, na, "VWAP")
+    l
+
 if iAlDol and evNew and primI >= 0
     Cand p = cs.get(primI)
     if p.cpot >= iAlMinPot
-        alert(f_out("🎯 DOL NUEVO " + (p.dir == 1 ? "▲ " : "▼ ") + syminfo.ticker + " · " + instName, f_dolMsg(p)), alert.freq_once_per_bar_close)
+        alert(f_out("🎯 DOL NUEVO " + (p.dir == 1 ? "▲ " : "▼ ") + syminfo.ticker + " · " + instName, f_dolMsg(p), iAlFmt == "Telegram + foto" ? f_dolLv(p) : ""), alert.freq_once_per_bar_close)
 if iAlSig and (evBuy or evSell)
     float rrA = math.abs(sigEntry - sigSL) > 0 ? math.abs(sigTP - sigEntry) / math.abs(sigEntry - sigSL) : 0.0
     alert(f_out((evSell ? "🔻 VENTA " : "🟢 COMPRA ") + syminfo.ticker + " · " + instName,
          "Entrada " + f_px(sigEntry) + " · SL " + f_px(sigSL) + " · TP (DOL) " + f_px(sigTP) + " · RR " + str.tostring(rrA, "#.0") +
          "\nSeguridad ★" + str.tostring(tStars) + "/5" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid)) +
          (primI >= 0 ? "\nDOL: " + cs.get(primI).name + " " + cs.get(primI).tf + " · PoT AI " + str.tostring(cs.get(primI).cpot, "#") + "%" : "") +
-         "\nRiesgo máx. 1 %. Educativo, no es asesoría."), alert.freq_once_per_bar_close)
+         "\nRiesgo máx. 1 %. Educativo, no es asesoría.",
+         f_lv("en", sigEntry, na, "Entrada") + f_lv("sl", sigSL, na, "SL") + f_lv("tp", sigTP, na, "TP · DOL") + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 // ── MT5 bot: machine-readable JSON (entry · TP follows the DOL · close)
 f_num(float v) =>
     na(v) ? "0" : str.tostring(v, format.mintick)
@@ -2756,15 +2791,15 @@ if iBotOn
         botTested := true
 if iAlShock and mShockStart
     alert(f_out("⚡ GOLPE DE TIPOS · " + syminfo.ticker, "2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → " + assetLow + " " +
-         (mShockDir == 1 ? "▲" : "▼") + "\nNo perseguir: esperar la barrida."), alert.freq_once_per_bar_close)
+         (mShockDir == 1 ? "▲" : "▼") + "\nNo perseguir: esperar la barrida.", f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 if iAlZone and evZrTouch and not na(zrP) and math.max(zrP, 100.0 - zrP) >= iAlZMin
     alert(f_out("🧲 ZONA TOCADA · " + syminfo.ticker, zrName + " · toque " + str.tostring(zrTouch) + " · zona " + f_px(zrB) + " – " + f_px(zrT) +
          "\n" + (zrP >= 50.0 ? (zrSide == 1 ? "Rebote ▲ " : "Rebote ▼ ") + str.tostring(zrP, "#") : "Ruptura " + (zrSide == 1 ? "▼ " : "▲ ") + str.tostring(100.0 - zrP, "#")) +
          "% · volumen " + str.tostring(zrDom, "#") + "% compra / " + str.tostring(100.0 - zrDom, "#") + "% venta" +
-         "\nPrecio " + f_px(close)), alert.freq_once_per_bar_close)
+         "\nPrecio " + f_px(close), f_lv("zr", zrT, zrB, zrName + " toque " + str.tostring(zrTouch)) + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 if iAlHit and evSwept
-    alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close)), alert.freq_once_per_bar_close)
+    alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close), f_lv("hit", sweptLvl, na, "✓ " + sweptName)), alert.freq_once_per_bar_close)
 var bool tgTested = false
 if iTgTest and not tgTested and barstate.isrealtime and barstate.isconfirmed
-    alert(f_out("✅ PRUEBA · " + syminfo.ticker + " · " + instName, "TradingView → Telegram funciona." + (iAlFmt == "Telegram" and iTgChat == "" ? "\n⚠ Falta el chat_id." : "") + "\nPrecio " + f_px(close)), alert.freq_once_per_bar_close)
+    alert(f_out("✅ PRUEBA · " + syminfo.ticker + " · " + instName, "TradingView → Telegram funciona." + (iAlFmt != "Texto" and iTgChat == "" ? "\n⚠ Falta el chat_id." : "") + "\nPrecio " + f_px(close), f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
     tgTested := true

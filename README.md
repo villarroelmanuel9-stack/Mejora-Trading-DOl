@@ -405,6 +405,10 @@ Si el navegador funciona pero no llega nada desde TradingView: mira el **Registr
 webhook falló, revisa la URL), confirma que la 2FA está activa, que el plan permite webhooks y que creaste la
 alerta **después** de poner el formato Telegram y el chat_id.
 
+**Con foto del gráfico:** el formato **Telegram + foto** agrega a cada aviso una imagen con las velas, el DOL,
+su zona, la entrada, el SL y el TP. Necesita el programa `telegram/foto_dol.py` encendido en tu PC o VPS.
+La guía está en [`telegram/README.md`](telegram/README.md).
+
 **Bueno saber:**
 
 - Una alerta guarda los ajustes que tenía el indicador al crearla. Si cambias algo, **vuelve a crearla**.
