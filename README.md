@@ -149,6 +149,40 @@ Cuando el precio toca una zona del motor, el indicador abre un "episodio". Las z
 
 Lo que más separa un rebote de una ruptura es **hacia dónde va la mayoría del volumen**. El número de toques pesa menos. Son pocos días de datos: el indicador sigue aprendiendo en tu gráfico.
 
+### 🐋 Big Trades adaptativos y Niveles DOM (ideas de ATAS, aproximadas)
+
+Son dos herramientas de la plataforma de order flow ATAS (*Adaptive Big Trades* y *DOM Levels*), reconstruidas
+desde cero para TradingView. No se copió código de ATAS: solo la idea.
+
+**Big Trades adaptativos** (burbujas verdes = compra agresiva, rojas = venta)
+- Cada intrabar, o cada vela si no usas intrabar, cuenta como una "operación". Se marca como grande cuando su volumen
+  supera la **media + 3 desviaciones** de las últimas 300 operaciones. El umbral se adapta solo a cada mercado y hora.
+- El tamaño de la burbuja depende de cuántas veces supera a la operación media (4× y 8×).
+- **Resolución** (grupo 🐋):
+  - *Velas del gráfico* funciona en cualquier plan.
+  - *1 min* es para gráficos de 5 minutos o más.
+  - *30S…1S* exige plan **Plus o superior**. Con un plan menor el indicador se detiene con error.
+  - Con intrabar, el **delta pasa a ser real por intrabar**, en vez de estimado por la posición del cierre. Eso mejora el flujo, el CVD y los eventos de todo el indicador.
+- **Volumen real:** OANDA solo tiene volumen de ticks. En *Volumen de* puedes poner el futuro:
+  - `COMEX:GC1!` (oro), `CME_MINI:NQ1!` (Nasdaq) o `BINANCE:BTCUSDT` (Bitcoin).
+  - Los precios se trasladan a tu gráfico restando la diferencia entre futuro y contado.
+
+**Niveles DOM** (líneas celestes `DOM 3.2×`)
+- TradingView **no da el libro de órdenes**. Se aproxima así: donde hubo una gran operación o una absorción
+  (mucho volumen y el precio no pasó) queda un nivel de **liquidez en reposo**.
+  - Vive hasta que el precio lo atraviesa, o 480 velas.
+  - Los niveles cercanos se suman.
+  - Se muestran los 5 más fuertes.
+
+**Cómo suben el acierto**
+- **PoT AI:** recibe dos datos nuevos (36 en total) y aprende en tu gráfico cuánto pesa cada uno.
+  - *Presión de big trades a favor del DOL.*
+  - *Muros DOM entre el precio y el DOL*: frenan el camino.
+- **Zonas (BFVG, OB…):** las grandes operaciones dentro de la zona **cuentan doble** en la mayoría de volumen.
+  La etiqueta y el aviso muestran `🐋 2 compra / 0 venta`.
+- **Telegram:** el aviso de DOL nuevo trae los big trades de las últimas 30 velas, la presión y los muros DOM en el camino.
+  Con *Telegram + foto*, los muros salen dibujados.
+
 ### ⚠ Conflicto de dirección
 Si un objetivo **del lado contrario**, con confirmación ≥ 60 y a más de la distancia mínima, tiene **igual o más PoT AI** que el DOL activo:
 - La fila *Engines* del panel cambia a `⚠ CONFLICT ↓ BFVG 1H 85%`.

@@ -201,6 +201,24 @@ iVpBars  = input.int(240, "Volume Profile Lookback (chart bars)", minval = 60, m
 iShowImb = input.bool(false, "Mark Volume Imbalance Bars", group = grpF)
 iImbRvol = input.float(2.5, "Imbalance RVOL ≥", minval = 1.0, step = 0.1, group = grpF)
 
+grpBt = "🐋 Big Trades · Niveles DOM (ideas de ATAS, aprox.)"
+iBtOn   = input.bool(true, "Big Trades adaptativos", group = grpBt,
+     tooltip = "Idea de 'Adaptive Big Trades' de ATAS, escrita desde cero para TradingView: marca las ráfagas de volumen mucho mayores de lo normal (burbuja verde = compra agresiva, roja = venta). El umbral se adapta solo: media + N desviaciones de las últimas operaciones. TradingView no da cada operación (tick a tick) como ATAS: aquí cada intrabar (o cada vela) cuenta como una operación.")
+iBtSrc  = input.string("Velas del gráfico", "   Resolución", options = ["Velas del gráfico", "1 min", "30S", "15S", "10S", "5S", "1S"], group = grpBt,
+     tooltip = "Intrabar = más preciso: burbujas dentro de la vela y delta real por intrabar (mejora el flujo de órdenes de todo el indicador). '1 min' sirve en cualquier plan, en gráficos de 5 minutos o más. Los segundos (30S…1S) exigen plan Plus o superior: con un plan menor el indicador se detiene con error; en ese caso vuelve a 'Velas del gráfico'.")
+iBtSym  = input.symbol("", "   Volumen de (vacío = el del gráfico)", group = grpBt,
+     tooltip = "OANDA y otros CFD solo tienen volumen de ticks. Para volumen real usa el futuro: COMEX:GC1! (oro), CME_MINI:NQ1! (Nasdaq), BINANCE:BTCUSDT (Bitcoin). Los precios se trasladan a tu gráfico restando la diferencia futuro–contado. Los futuros CME necesitan su paquete de datos (si no, llegan con retraso).")
+iBtK    = input.float(3.0, "   Sensibilidad (desviaciones sobre la media)", minval = 1.5, maxval = 6.0, step = 0.5, group = grpBt,
+     tooltip = "Más alto = solo las operaciones más grandes. 3 marca ~1 de cada 100 en un mercado normal.")
+iBtLen  = input.int(300, "   Memoria adaptativa (operaciones)", minval = 50, maxval = 3000, group = grpBt)
+iBtShow = input.bool(true, "   Mostrar burbujas", group = grpBt)
+iBtMax  = input.int(12, "   Máx. burbujas en pantalla", minval = 3, maxval = 40, group = grpBt)
+iDlOn   = input.bool(true, "Niveles DOM (liquidez en reposo, aprox.)", group = grpBt,
+     tooltip = "Idea de 'DOM Levels' de ATAS. TradingView no da el libro de órdenes (DOM), así que se aproxima: donde hubo una gran operación o una absorción (mucho volumen y el precio no pasó) queda un nivel de liquidez en reposo hasta que el precio lo atraviesa. Los niveles entre el precio y el DOL son 'muros' que frenan el camino; la IA (PoT AI) aprende cuánto pesan en tu gráfico.")
+iDlShow = input.bool(true, "   Mostrar niveles", group = grpBt)
+iDlMax  = input.int(5, "   Máx. niveles en pantalla", minval = 1, maxval = 12, group = grpBt)
+iDlLife = input.int(480, "   Vida máxima (velas)", minval = 60, maxval = 3000, group = grpBt)
+
 grpZr = "🧲 Zone Reaction (touches · volume → DOL)"
 iZrOn    = input.bool(true, "Track Touches of FVG / OB Zones", group = grpZr,
      tooltip = "When price touches an engine zone (BFVG / SFVG / OB / breaker), it counts the touches (1st, 2nd, 3rd…) and which side the volume favours (estimated delta inside the zone). On this chart it learns how often each case holds (bounces toward the DOL) or breaks, and shows that probability on the zone.")
@@ -1059,12 +1077,96 @@ var float dayOpen = na
 if timeframe.change("D")
     dayOpen := open
 
-// order flow (estimated delta from bar location of close)
+// ── Big Trades (adaptive). Each intrabar (or chart bar) is one "trade": side from its own move,
+// big when its volume ≥ running mean + k·σ of the last iBtLen trades (stats updated after the test).
+string btTf    = iBtSrc == "1 min" ? "1" : iBtSrc == "Velas del gráfico" ? timeframe.period : iBtSrc
+bool   btIntra = iBtSrc != "Velas del gráfico" and timeframe.in_seconds() > timeframe.in_seconds(btTf)
+string btSymR  = iBtSym == "" ? syminfo.tickerid : iBtSym
+[btSO, btSC, btSV] = request.security(btSymR, timeframe.period, [open, close, volume], ignore_invalid_symbol = true)
+float btBas    = iBtSym == "" ? 0.0 : nz(btSC - close)         // futures − spot, to map prices onto this chart
+var array<float> btBP = array.new<float>()                    // this bar's big trades: price · volume · side
+var array<float> btBV = array.new<float>()
+var array<int>   btBD = array.new<int>()
+var float btM     = na
+var float btQ     = na
+var int   btWarm  = 0
+var float btPrevC = na
+btBP.clear()
+btBV.clear()
+btBD.clear()
+float btBuyV  = 0.0
+float btSellV = 0.0
+float ivDelta = 0.0
+float ivVol   = 0.0
+float btThr   = na
+if (iBtOn or iDlOn) and barstate.isconfirmed
+    array<float> eO = array.new<float>()
+    array<float> eC = array.new<float>()
+    array<float> eV = array.new<float>()
+    if btIntra
+        [lO, lC, lV] = request.security_lower_tf(btSymR, btIntra ? btTf : timeframe.period, [open, close, volume], ignore_invalid_symbol = true, ignore_invalid_timeframe = true)
+        eO := lO
+        eC := lC
+        eV := lV
+    else
+        eO.push(nz(btSO, open))
+        eC.push(nz(btSC, close))
+        eV.push(nz(btSV, nz(volume)))
+    float al = 2.0 / (iBtLen + 1.0)
+    int   ne = na(eV) ? 0 : eV.size()
+    if ne > 0
+        for i = 0 to ne - 1
+            float v = nz(eV.get(i))
+            float o = eO.get(i)
+            float c = eC.get(i)
+            if v > 0 and not na(c)
+                int sd = c > o ? 1 : c < o ? -1 : na(btPrevC) ? 0 : c > btPrevC ? 1 : c < btPrevC ? -1 : 0
+                ivDelta += sd * v
+                ivVol   += v
+                if not na(btM)
+                    float thr = btM + iBtK * math.sqrt(math.max(0.0, btQ - btM * btM))
+                    btThr := thr
+                    if btWarm >= 50 and v >= thr and v >= 2.0 * btM and sd != 0
+                        btBP.push(c - btBas)
+                        btBV.push(v / btM)
+                        btBD.push(sd)
+                        btBuyV  += sd == 1 ? v / btM : 0.0
+                        btSellV += sd == -1 ? v / btM : 0.0
+                btM     := na(btM) ? v : btM + al * (v - btM)
+                btQ     := na(btQ) ? v * v : btQ + al * (v * v - btQ)
+                btWarm  += 1
+                btPrevC := c
+// big-trade pressure: net aggressive size, decays ~8 % per bar (−1 sellers … +1 buyers)
+var float btNet = 0.0
+if barstate.isconfirmed
+    btNet := btNet * 0.92 + (btBuyV - btSellV) / 6.0
+btPress = math.max(-1.0, math.min(1.0, btNet))
+var int btNB = 0                                               // big buys / sells in the last ~30 bars (for the alert text)
+var int btNS = 0
+var array<int> btHist = array.new<int>()
+if barstate.isconfirmed and iBtOn
+    int nb = 0
+    int ns = 0
+    if btBD.size() > 0
+        for i = 0 to btBD.size() - 1
+            nb += btBD.get(i) == 1 ? 1 : 0
+            ns += btBD.get(i) == -1 ? 1 : 0
+    btHist.push(nb * 1000 + ns)
+    btNB += nb
+    btNS += ns
+    if btHist.size() > 30
+        int old = btHist.shift()
+        btNB -= int(old / 1000)
+        btNS -= old % 1000
+
+// order flow (estimated delta from bar location of close; real intrabar delta when Big Trades runs in seconds)
 vol     = nz(volume, 1.0)
 volAvg  = ta.sma(vol, 50)
 rvol    = volAvg > 0 ? vol / volAvg : 1.0
 barRng  = high - low
-delta   = barRng > 0 ? vol * (2.0 * close - high - low) / barRng : 0.0
+delta   = btIntra and ivVol > 0 ? vol * ivDelta / ivVol : barRng > 0 ? vol * (2.0 * close - high - low) / barRng : 0.0
+// one "average trade" of the Big Trades engine expressed in this chart's volume units
+btUnit  = btIntra and ivVol > 0 and nz(btM) > 0 ? vol * btM / math.max(ivVol, btM) : nz(volAvg, vol)
 sDelta  = math.sum(delta, iFlowLen)
 sVol    = math.sum(vol, iFlowLen)
 flowPct = sVol > 0 ? 50.0 + 50.0 * sDelta / sVol : 50.0
@@ -1113,6 +1215,78 @@ var float evBias = 0.0
 if barstate.isconfirmed
     evBias := math.max(-1.0, math.min(1.0, evBias * 0.9 + (absBuyE ? 0.6 : 0.0) - (absSellE ? 0.6 : 0.0) + (pdivBull ? 0.5 : 0.0) - (pdivBear ? 0.5 : 0.0) +
          (flipBuyE ? 0.3 : 0.0) - (flipSellE ? 0.3 : 0.0) - (exhBuyE ? 0.5 : 0.0) + (exhSellE ? 0.5 : 0.0)))
+
+// ── DOM levels (proxy for resting limit liquidity): a big trade or an absorption bar leaves a level
+// that lives until price closes through it. Levels between price and a target are "walls".
+var array<float> dlP = array.new<float>()
+var array<float> dlS = array.new<float>()
+var array<int>   dlB = array.new<int>()
+var array<int>   dlU = array.new<int>()                        // +1 created above price (offer wall) · −1 below (bid wall)
+dlAtr = nz(ta.atr(14), syminfo.mintick)
+if iDlOn and barstate.isconfirmed
+    array<float> nP = array.new<float>()
+    array<float> nS = array.new<float>()
+    if btBP.size() > 0
+        for i = 0 to btBP.size() - 1
+            nP.push(btBP.get(i))
+            nS.push(btBV.get(i))
+    if absBuyE
+        nP.push(low)
+        nS.push(math.max(2.0, rvol))
+    if absSellE
+        nP.push(high)
+        nS.push(math.max(2.0, rvol))
+    if nP.size() > 0
+        for i = 0 to nP.size() - 1
+            float px = nP.get(i)
+            bool  merged = false
+            if dlP.size() > 0
+                for j = 0 to dlP.size() - 1
+                    if math.abs(dlP.get(j) - px) <= 0.3 * dlAtr
+                        dlS.set(j, dlS.get(j) + nS.get(i))
+                        dlB.set(j, bar_index)
+                        merged := true
+                        break
+            if not merged
+                dlP.push(px)
+                dlS.push(nS.get(i))
+                dlB.push(bar_index)
+                dlU.push(px >= close ? 1 : -1)
+    if dlP.size() > 0
+        for j = dlP.size() - 1 to 0
+            float lv = dlP.get(j)
+            bool  gone = (dlU.get(j) == 1 and close > lv + 0.25 * dlAtr) or (dlU.get(j) == -1 and close < lv - 0.25 * dlAtr) or bar_index - dlB.get(j) > iDlLife
+            if gone
+                dlP.remove(j)
+                dlS.remove(j)
+                dlB.remove(j)
+                dlU.remove(j)
+    while dlP.size() > 40
+        int wk = 0
+        for j = 1 to dlP.size() - 1
+            if dlS.get(j) < dlS.get(wk)
+                wk := j
+        dlP.remove(wk)
+        dlS.remove(wk)
+        dlB.remove(wk)
+        dlU.remove(wk)
+// strength of the walls strictly between price and a level (0 … 1)
+f_walls(float edge, int dir) =>
+    float w = 0.0
+    if dlP.size() > 0
+        for j = 0 to dlP.size() - 1
+            float lv = dlP.get(j)
+            if (dir == 1 and lv > close and lv < edge) or (dir == -1 and lv < close and lv > edge)
+                w += dlS.get(j)
+    math.min(1.0, w / 8.0)
+f_wallN(float edge, int dir) =>
+    int n = 0
+    if dlP.size() > 0
+        for j = 0 to dlP.size() - 1
+            float lv = dlP.get(j)
+            if (dir == 1 and lv > close and lv < edge) or (dir == -1 and lv < close and lv > edge)
+                n += 1
+    n
 
 // BBR (Bear Bull Ratio): share of the range made by bullish candles, smoothed and z-scored
 bbrBu    = math.sum(close > open ? high - low : 0.0, 20)
@@ -1402,6 +1576,8 @@ type Cand
     float  fixA   = 0.0      // near an LBMA auction: + for a downside target (historical fix bias, disputed)
     float  asA    = 0.0      // Asian-range Judas side aligned with the target
     float  irlA   = 0.0      // ICT IRL↔ERL rotation: + when the target is the expected next kind of liquidity
+    float  btA    = 0.0      // recent big-trade pressure aligned with the target (−1…1)
+    float  wallP  = 0.0      // DOM-level walls between price and the target (0…1)
 
 f_edge(Cand c) =>
     c.zone and iTouchCE ? (c.top + c.btm) / 2.0 : c.dir == 1 ? c.btm : c.top
@@ -1454,6 +1630,8 @@ f_take(Cand n, string name, string tf, float top, float btm, int t, int dir, int
     n.fixA   := 0.0
     n.asA    := 0.0
     n.irlA   := 0.0
+    n.btA    := 0.0
+    n.wallP  := 0.0
     n
 
 // add with cross-timeframe arbitration (overlapping pools merge, higher tier wins)
@@ -1684,10 +1862,11 @@ f_kB(float conv) =>
 //           order-flow divergence · midnight-open position · 1H EMA trend · news nearby ·
 //           MSS-weighted sweep · BBR · order-flow events · premium/discount · VP dominance · liquidity beyond ·
 //           DXY · US10Y · SMT (silver / inverse DXY) · hourly drift · LBMA fix bias ·
-//           Asian-range Judas side · COMEX options expiry · month end · IRL↔ERL rotation
-NF = 34
-var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+//           Asian-range Judas side · COMEX options expiry · month end · IRL↔ERL rotation ·
+//           big-trade pressure · DOM-level walls on the path
+NF = 36
+var array<float> W  = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+var array<float> W0 = array.from(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 var int aiN = 0        // resolved samples the AI has learned from
 f_sig(float z) =>
     1.0 / (1.0 + math.exp(-math.max(-30.0, math.min(30.0, z))))
@@ -1697,7 +1876,7 @@ f_logit(float p) =>
 f_feats(Cand c) =>
     array.from(1.0, c.lp, c.conv / 100.0 - 0.7, c.confs / 9.0 - 0.5, c.dist / iMaxATR, c.adrR, c.erA, c.zone ? 0.0 : 1.0, inKZ ? 1.0 : 0.0, c.tier / 4.0, c.opp,
          math.min(c.rv, 3.0) / 3.0, c.obq, math.min(c.pathV, 3.0) / 3.0, math.min(c.lvlV, 3.0) / 3.0, c.fdiv, c.moA, c.emaA, newsNow ? 1.0 : 0.0,
-         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, c.fixA, c.asA, oexDay ? 1.0 : 0.0, mEndDay ? 1.0 : 0.0, c.irlA)
+         c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, c.fixA, c.asA, oexDay ? 1.0 : 0.0, mEndDay ? 1.0 : 0.0, c.irlA, c.btA, c.wallP)
 // same features as f_feats, without allocating an array per candidate
 f_predC(Cand c) =>
     float z = W.get(0) + W.get(1) * c.lp + W.get(2) * (c.conv / 100.0 - 0.7) + W.get(3) * (c.confs / 9.0 - 0.5) + W.get(4) * (c.dist / iMaxATR) +
@@ -1706,7 +1885,8 @@ f_predC(Cand c) =>
          W.get(14) * (math.min(c.lvlV, 3.0) / 3.0) + W.get(15) * c.fdiv + W.get(16) * c.moA + W.get(17) * c.emaA + W.get(18) * (newsNow ? 1.0 : 0.0) +
          W.get(19) * c.swE + W.get(20) * c.bbrA + W.get(21) * c.evB + W.get(22) * c.pdA + W.get(23) * c.domA + W.get(24) * c.bey +
          W.get(25) * c.dxyA + W.get(26) * c.yA + W.get(27) * c.smtA + W.get(28) * c.hrA + W.get(29) * c.fixA +
-         W.get(30) * c.asA + W.get(31) * (oexDay ? 1.0 : 0.0) + W.get(32) * (mEndDay ? 1.0 : 0.0) + W.get(33) * c.irlA
+         W.get(30) * c.asA + W.get(31) * (oexDay ? 1.0 : 0.0) + W.get(32) * (mEndDay ? 1.0 : 0.0) + W.get(33) * c.irlA +
+         W.get(34) * c.btA + W.get(35) * c.wallP
     f_sig(z)
 // measured hit rate for Confirmation ≥ level bucket b
 f_kRate(int b) =>
@@ -1785,6 +1965,8 @@ if nC > 0
             c.fixA := nearFix ? -c.dir : 0.0
             c.asA  := judas * c.dir
             c.irlA := irlPhase == 0 ? 0.0 : (irlPhase == 1) == c.zone ? 1.0 : -0.5
+            c.btA  := iBtOn ? btPress * c.dir : 0.0
+            c.wallP := iDlOn ? f_walls(edge, c.dir) : 0.0
             int cf = 0
             cf += biasA == c.dir ? 1 : 0
             cf += biasB == c.dir ? 1 : 0
@@ -1923,6 +2105,8 @@ var int    zrTouch = 0
 var bool   zrOut  = false
 var float  zrBuy  = 0.0
 var float  zrSell = 0.0
+var int    zrBtB  = 0           // big trades inside the zone during this episode
+var int    zrBtS  = 0
 var int    zrBar  = na
 var label  zrLbl  = na
 var box    zrBox  = na
@@ -1942,6 +2126,23 @@ f_zrProb(int b) =>
     float p0 = (hAll + 3.0) / (nAll + 6.0)
     (zrH.get(b) + 6.0 * p0) / (zrN.get(b) + 6.0)
 zrPrevC = nz(close[1], close)
+// big trades of this bar inside a zone: [buy size, sell size, buys, sells] (size in × average trade)
+f_btIn(float top, float btm) =>
+    float bv = 0.0
+    float sv = 0.0
+    int   nb = 0
+    int   ns = 0
+    if btBP.size() > 0 and not na(top) and not na(btm)
+        for i = 0 to btBP.size() - 1
+            float px = btBP.get(i)
+            if px <= top and px >= btm
+                if btBD.get(i) == 1
+                    bv += btBV.get(i)
+                    nb += 1
+                else
+                    sv += btBV.get(i)
+                    ns += 1
+    [bv, sv, nb, ns]
 f_zrTry(float top, float btm, int side, string nm) =>
     bool ok = false
     if not na(top) and not na(btm) and top > btm
@@ -2006,8 +2207,11 @@ if iZrOn and barstate.isconfirmed and inLearn
             zrName  := nm
             zrTouch := 1
             zrOut   := false
-            zrBuy   := math.max(delta, 0.0)
-            zrSell  := math.max(-delta, 0.0)
+            [zb0, zs0, zn0, zm0] = f_btIn(t_, b_)
+            zrBuy   := math.max(delta, 0.0) + zb0 * btUnit
+            zrSell  := math.max(-delta, 0.0) + zs0 * btUnit
+            zrBtB   := zn0
+            zrBtS   := zm0
             zrBar   := bar_index
             evZrTouch := true
     else
@@ -2035,8 +2239,11 @@ if iZrOn and barstate.isconfirmed and inLearn
         else
             bool inZ = low <= zrT and high >= zrB
             if inZ
-                zrBuy  += math.max(delta, 0.0)
-                zrSell += math.max(-delta, 0.0)
+                [zb1, zs1, zn1, zm1] = f_btIn(zrT, zrB)
+                zrBuy  += math.max(delta, 0.0) + zb1 * btUnit
+                zrSell += math.max(-delta, 0.0) + zs1 * btUnit
+                zrBtB  += zn1
+                zrBtS  += zm1
                 if zrOut
                     zrTouch += 1
                     zrOut   := false
@@ -2053,6 +2260,7 @@ string zrTxt = ""
 if zrSide != 0
     string dolTxt = primI >= 0 and cs.size() > primI and cs.get(primI).dir == zrSide ? "\n→ DOL " + cs.get(primI).name + " " + cs.get(primI).tf : ""
     zrTxt := zrName + " · toque " + str.tostring(zrTouch) + "\nvol " + str.tostring(zrDom, "#") + "% compra / " + str.tostring(100.0 - zrDom, "#") + "% venta" +
+         (zrBtB + zrBtS > 0 ? "\n🐋 " + str.tostring(zrBtB) + " compra / " + str.tostring(zrBtS) + " venta" : "") +
          "\n" + (zrSide == 1 ? "▲ rebote " : "▼ rebote ") + str.tostring(zrP, "#") + "% · ruptura " + str.tostring(100.0 - zrP, "#") + "% (n " + str.tostring(zrN.get(zrKb)) + ")" + dolTxt
 if iZrOn and iZrShow and drawNow
     label.delete(zrLbl)
@@ -2447,6 +2655,7 @@ f_tip(Cand c) =>
     t += "\n" + f_ck(biasC == c.dir ? 1 : biasC == 0 ? 0 : -1) + " 4H  " + f_ck(biasA == c.dir ? 1 : biasA == 0 ? 0 : -1) + " 1H  " + f_ck(biasB == c.dir ? 1 : biasB == 0 ? 0 : -1) + " 15m  " + f_ck(c.emaA) + " EMA 1H"
     t += "\n" + f_ck(c.swE) + " Sweep+MSS  " + f_ck(c.evB) + " OF events  " + f_ck(c.fdiv) + " CVD div  " + f_ck(c.bbrA) + " BBR"
     t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
+    t += (iBtOn or iDlOn) ? "\n" + f_ck(c.btA) + " Big trades  " + f_ck(-c.wallP) + " DOM walls (" + str.tostring(f_wallN(f_edge(c), c.dir)) + ")" : ""
     t += "\n" + f_ck(c.irlA) + (irlPhase == 1 ? " ERL→IRL  " : irlPhase == -1 ? " IRL→ERL  " : " IRL/ERL  ") + f_ck(c.asA) + " Asia Judas  " + (asset == 0 ? f_ck(c.fixA) + " LBMA fix  " : "") + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
     t += "\n" + f_ck(c.dxyA) + (macOk ? " DXY+Macro" + (macShock ? " ⚡" : "") + " (ρ " : " DXY (ρ ") + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
     t += macOk ? "\n" + f_ck(macScore * c.dir) + " Macro " + str.tostring(100 * macScore, "#") + (macShock ? " ⚡ rates shock" : "") +
@@ -2456,6 +2665,43 @@ f_tip(Cand c) =>
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
     t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")
     t
+
+// ── Big Trades bubbles (kept as they appear) and DOM levels (redrawn)
+cBig = #4AA3DF
+var array<label> btLbls = array.new<label>()
+if iBtOn and iBtShow and barstate.isconfirmed and btBP.size() > 0 and bar_index > last_bar_index - 3000
+    for i = 0 to btBP.size() - 1
+        float m  = btBV.get(i)
+        bool  up = btBD.get(i) == 1
+        btLbls.push(label.new(bar_index, btBP.get(i), "", style = label.style_circle, color = color.new(up ? #3FB68B : cBear, 30),
+             size = m >= 8.0 ? size.normal : m >= 4.0 ? size.small : size.tiny,
+             tooltip = (up ? "Big trade COMPRA " : "Big trade VENTA ") + str.tostring(m, "#.0") + "× la operación media @ " + str.tostring(btBP.get(i), format.mintick)))
+    while btLbls.size() > iBtMax
+        btLbls.shift().delete()
+var array<line>  dlLines = array.new<line>()
+var array<label> dlLbls  = array.new<label>()
+if iDlOn and iDlShow and drawNow
+    while dlLines.size() > 0
+        dlLines.pop().delete()
+    while dlLbls.size() > 0
+        dlLbls.pop().delete()
+    int nL = dlP.size()
+    if nL > 0
+        array<bool> used = array.new<bool>(nL, false)
+        for k = 1 to math.min(iDlMax, nL)
+            int best = -1
+            for j = 0 to nL - 1
+                if not used.get(j) and (best < 0 or dlS.get(j) > dlS.get(best))
+                    best := j
+            if best >= 0
+                used.set(best, true)
+                float lv = dlP.get(best)
+                float st = dlS.get(best)
+                dlLines.push(line.new(dlB.get(best), lv, bar_index + 6, lv, color = color.new(cBig, st >= 8.0 ? 15 : st >= 4.0 ? 35 : 55),
+                     width = st >= 8.0 ? 3 : st >= 4.0 ? 2 : 1))
+                dlLbls.push(label.new(bar_index + 6, lv, "DOM " + str.tostring(st, "#.0") + "×", style = label.style_label_left, color = color(na),
+                     textcolor = color.new(cBig, 25), size = size.tiny, text_font_family = font.family_monospace,
+                     tooltip = "Liquidez en reposo aproximada (" + (dlU.get(best) == 1 ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + str.tostring(st, "#.0") + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
 
 // ─────────────────────────────────────────────────────────────── VISUALS (draw) ──
 var array<line>  dLines  = array.new<line>()
@@ -2728,8 +2974,12 @@ f_dolMsg(Cand p) =>
             if ri != primI and q.dir == p.dir and q.conv > 0 and math.abs(f_edge(q) - close) > dPts
                 b += "\nSiguiente: " + q.name + " " + q.tf + " @ " + f_px(f_edge(q)) + " · " + str.tostring(q.cpot, "#") + "%"
                 break
+    if iBtOn or iDlOn
+        b += "\n🐋 Big trades (30 velas): " + str.tostring(btNB) + " compra / " + str.tostring(btNS) + " venta · presión " + str.tostring(100.0 * btPress * p.dir, "+#;-#") + " a favor" +
+             (iDlOn ? " · muros DOM en el camino: " + str.tostring(f_wallN(edge, p.dir)) : "")
     if zrSide != 0
-        b += "\nZona: " + zrName + " toque " + str.tostring(zrTouch) + " · vol " + str.tostring(zrDom, "#") + "% compra · rebote " + str.tostring(zrP, "#") + "%"
+        b += "\nZona: " + zrName + " toque " + str.tostring(zrTouch) + " · vol " + str.tostring(zrDom, "#") + "% compra · rebote " + str.tostring(zrP, "#") + "%" +
+             (zrBtB + zrBtS > 0 ? " · 🐋 " + str.tostring(zrBtB) + "/" + str.tostring(zrBtS) : "")
     if iUseCal and not na(evMins) and evMins <= 180 and evMins >= -iNewsPost
         b += "\n📰 " + evName + (evMins >= 0 ? " en " + str.tostring(evMins, "#") + " min" : " hace " + str.tostring(-evMins, "#") + " min")
     b += "\nEducativo, no es asesoría."
@@ -2751,6 +3001,11 @@ f_dolLv(Cand p) =>
                 break
     l += zrSide != 0 ? f_lv("zr", zrT, zrB, zrName) : ""
     l += f_lv("vwap", vwMid, na, "VWAP")
+    if iDlOn and dlP.size() > 0
+        for j = 0 to dlP.size() - 1
+            float lv = dlP.get(j)
+            if (p.dir == 1 and lv > close and lv < f_edge(p)) or (p.dir == -1 and lv < close and lv > f_edge(p))
+                l += f_lv("opp", lv, na, "DOM " + str.tostring(dlS.get(j), "#.0") + "x")
     l
 
 if iAlDol and evNew and primI >= 0
@@ -2796,6 +3051,7 @@ if iAlZone and evZrTouch and not na(zrP) and math.max(zrP, 100.0 - zrP) >= iAlZM
     alert(f_out("🧲 ZONA TOCADA · " + syminfo.ticker, zrName + " · toque " + str.tostring(zrTouch) + " · zona " + f_px(zrB) + " – " + f_px(zrT) +
          "\n" + (zrP >= 50.0 ? (zrSide == 1 ? "Rebote ▲ " : "Rebote ▼ ") + str.tostring(zrP, "#") : "Ruptura " + (zrSide == 1 ? "▼ " : "▲ ") + str.tostring(100.0 - zrP, "#")) +
          "% · volumen " + str.tostring(zrDom, "#") + "% compra / " + str.tostring(100.0 - zrDom, "#") + "% venta" +
+         (zrBtB + zrBtS > 0 ? "\n🐋 Big trades en la zona: " + str.tostring(zrBtB) + " compra / " + str.tostring(zrBtS) + " venta" : "") +
          "\nPrecio " + f_px(close), f_lv("zr", zrT, zrB, zrName + " toque " + str.tostring(zrTouch)) + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 if iAlHit and evSwept
     alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close), f_lv("hit", sweptLvl, na, "✓ " + sweptName)), alert.freq_once_per_bar_close)
