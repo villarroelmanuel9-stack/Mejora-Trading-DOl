@@ -21,7 +21,7 @@ Diseñado para usarse en el **gráfico de 1 minuto**. Los objetivos de liquidez 
   - **Divergencia SMT** opcional, comparando con otro símbolo (por ejemplo ES1! para NQ1!).
   - **PoT conservador**: no cuenta la deriva a favor, recorta la volatilidad un 15% y la reduce fuera de las killzones.
   - La etiqueta muestra `★n/5`: cuántas confluencias se cumplieron (killzone, MSS, desplazamiento, premium/discount, SMT).
-- Opcional: BOS / MSS en el gráfico y barras de desequilibrio de order flow.
+- Big trades adaptativos (burbujas) y hot zones de liquidez (ver más abajo).
 
 ### 🥇 Solo oro (XAUUSD) + DXY
 El indicador está especializado en **oro**. En otro símbolo, el panel muestra `⚠ Symbol · built for XAUUSD`.
@@ -314,7 +314,8 @@ TradingView no da datos de *footprint* en Pine estándar, así que el flujo se *
 - **Delta estimado** = volumen × posición del cierre dentro del rango (compradores frente a vendedores).
 - **CVD móvil** = suma del delta de las últimas *N* velas, mostrada como "% de compradores".
 - **RVOL**: volumen relativo frente a la media de 20 velas.
-- **Barras de desequilibrio** (▲ ▼): RVOL ≥ 2 con un delta de más del 50% hacia un lado. Indican agresión institucional.
+- **Agresión institucional**: la marcan las burbujas de *Big Trades* (las antiguas barras de desequilibrio se quitaron
+  porque las burbujas las reemplazan).
 
 ### 3. Otros enfoques famosos (para próximas mejoras)
 - **SMC** (Smart Money Concepts): misma base que ICT (estructura, OB, FVG, liquidez).
@@ -382,8 +383,13 @@ Todos los avisos terminan con la **hora de Chile** y la temporalidad del gráfic
 
 Para recibir solo los DOL, deja activado únicamente el primero. La alerta guarda los ajustes del momento en
 que la creas: si los cambias, vuelve a crearla. También están las alertas fijas (`alertcondition`):
-*DOL ≥ threshold active*, *DOL target reached*, *BUY/SELL at DOL*, *Signal TP/SL/invalidated*, *DOL conflict*
-y *BOS / MSS* (con mensaje genérico, sin PoT).
+*DOL ≥ threshold active*, *DOL target reached*, *BUY/SELL at DOL*, *Signal TP/SL/invalidated*, *DOL conflict*,
+*Zone touched / broken* y *Rates shock (2Y)* (con mensaje genérico, sin PoT).
+
+> **Límite de tamaño de TradingView:** un indicador compilado puede tener como máximo 100.256 *tokens*. Al llegar a
+> 101.409 con los big trades, se recortó código repetido (sin cambiar resultados) y se quitaron dos opciones que venían
+> apagadas: *BOS / MSS (chart TF)* y *Mark Volume Imbalance Bars* (las burbujas de big trades la reemplazan). Quedó en
+> unos 96.000 estimados.
 
 ### 📲 Avisos a Telegram (sin servidor)
 
@@ -393,16 +399,15 @@ Ejemplo de lo que te llega cuando aparece un DOL:
 
 ```
 🎯 DOL NUEVO ▲ XAUUSD · Oro
-◆ B  BFVG  ⊕2  1H  76.8%  ✓5/9
-Objetivo: BFVG 1H @ 4232.50  (zona 4230.10 – 4232.50) · creado hace 1015 velas · ⊕2 niveles juntos
+◆ B  BFVG  ⊕2  1H  76.8%  ✓5/9 · Score 78
+Objetivo: BFVG 1H @ 4232.50  (zona 4230.10 – 4232.50) · creado hace 1015 velas
 Precio: 4218.40 · distancia 14.10 (1.6× ATR 15m)
-PoT AI: 64% · Score 78/100 (B+) · confirmaciones 6/9
-Sesgo: 4H ▲ · 1H ▲ · 15m ◆
-4H ✔ 1H ✔ 15m ✖ · flujo ✔ · confluencia ✔ · killzone ✔ · ADR ✔ · DXY ✖
+Sesgo 4H ▲ 1H ▲ 15m ◆ · flujo ✔ · confluencia ✔ · killzone ✔ · ADR ✔ · DXY ✖
 Flujo de órdenes: 61% compra · VWAP 4215.20 (precio sobre)
 Macro: DXY + macro +22 a favor · VIX 15.8 · 2Y -3.1 pb
 Lado opuesto: SSL 15m @ 4201.00 · 31%
 Siguiente: PDH 1D @ 4248.00 · 42%
+🐋 Big trades (30 velas): 4 compra / 1 venta · presión +35 a favor · muros DOM en el camino: 1
 Zona: BFVG 1m toque 2 · vol 63% compra · rebote 71%
 📰 CPI en 45 min
 Educativo, no es asesoría.

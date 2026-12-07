@@ -105,8 +105,6 @@ iShowLevels = input.bool(true, "Liquidity Levels (PDH, LON, ASIA, EQH…)", grou
 iShowFvg    = input.bool(true, "Engine Zones (FVG · OB · Breakers · Gaps) with fill %", group = grpD)
 iShowAnchor = input.bool(true, "Anchor FVG", group = grpD)
 iLadderN    = input.int(2, "Ladder Targets on Chart", minval = 0, maxval = 4, group = grpD)
-iShowMS     = input.bool(false, "BOS / MSS (chart TF)", group = grpD)
-iMsLen      = input.int(5, "BOS / MSS Swing Length", minval = 2, maxval = 30, group = grpD)
 iGhosts     = input.int(5, "Ghost Trail (reached DOLs)", minval = 0, maxval = 30, group = grpD)
 iOffset     = input.int(30, "Right Offset (bars)", minval = 5, maxval = 200, group = grpD)
 
@@ -119,7 +117,6 @@ iMssLen   = input.int(2, "MSS Swing Length (1m)", minval = 1, maxval = 10, group
 iSigBars  = input.int(20, "Bars to Confirm After Sweep", minval = 1, maxval = 100, group = grpX)
 iMinRR    = input.float(1.5, "Min RR to Signal", minval = 0.0, step = 0.25, group = grpX)
 iSlBuf    = input.float(0.10, "SL Buffer (× Engine B ATR)", minval = 0.0, step = 0.05, group = grpX)
-iRR       = input.float(2.0, "Fallback TP (R multiple)", minval = 0.5, step = 0.5, group = grpX)
 iSigLines = input.bool(true, "Show Entry / SL / TP", group = grpX)
 
 // Concepts studied in the LuxAlgo Library (luxalgo.com/library: "Sweeps & IFVGs",
@@ -198,8 +195,6 @@ grpF = "🌊 Order Flow"
 iFlowLen = input.int(30, "Delta Lookback (chart bars)", minval = 5, group = grpF)
 iVpBars  = input.int(240, "Volume Profile Lookback (chart bars)", minval = 60, maxval = 400, group = grpF,
      tooltip = "Rolling volume profile: targets reached through low-volume areas (LVN) travel faster; high-volume nodes (HVN) act as magnets.")
-iShowImb = input.bool(false, "Mark Volume Imbalance Bars", group = grpF)
-iImbRvol = input.float(2.5, "Imbalance RVOL ≥", minval = 1.0, step = 0.1, group = grpF)
 
 grpBt = "🐋 Big Trades · Niveles DOM (ideas de ATAS, aprox.)"
 iBtOn   = input.bool(true, "Big Trades adaptativos", group = grpBt,
@@ -317,6 +312,13 @@ f_bar(float pct) =>
     int n = int(math.round(math.max(0.0, math.min(100.0, pct)) / 10.0))
     str.repeat("█", n) + str.repeat("░", 10 - n)
 
+// small time-anchored monospace label (levels, ladder, ghosts)
+f_tl(int x, float y, string txt, string st, color bg, color tc) =>
+    label.new(x, y, txt, xloc = xloc.bar_time, style = st, color = bg, textcolor = tc, size = size.tiny, text_font_family = font.family_monospace)
+f_i(float v) =>
+    str.tostring(v, "#")
+f_d1(float v) =>
+    str.tostring(v, "#.0")
 f_grade(float c) =>
     c >= 90 ? "A+" : c >= 80 ? "A" : c >= 65 ? "B" : "C"
 
@@ -1308,23 +1310,17 @@ if iDlOn and barstate.isconfirmed
         dlS.remove(wk)
         dlB.remove(wk)
         dlU.remove(wk)
-// strength of the walls strictly between price and a level (0 … 1)
+// walls strictly between price and a level: [strength 0 … 1, how many]
 f_walls(float edge, int dir) =>
     float w = 0.0
+    int   n = 0
     if dlP.size() > 0
         for j = 0 to dlP.size() - 1
             float lv = dlP.get(j)
             if (dir == 1 and lv > close and lv < edge) or (dir == -1 and lv < close and lv > edge)
                 w += dlS.get(j)
-    math.min(1.0, w / 8.0)
-f_wallN(float edge, int dir) =>
-    int n = 0
-    if dlP.size() > 0
-        for j = 0 to dlP.size() - 1
-            float lv = dlP.get(j)
-            if (dir == 1 and lv > close and lv < edge) or (dir == -1 and lv < close and lv > edge)
                 n += 1
-    n
+    [math.min(1.0, w / 8.0), n]
 
 // BBR (Bear Bull Ratio): share of the range made by bullish candles, smoothed and z-scored
 bbrBu    = math.sum(close > open ? high - low : 0.0, 20)
@@ -1915,16 +1911,12 @@ f_feats(Cand c) =>
     array.from(1.0, c.lp, c.conv / 100.0 - 0.7, c.confs / 9.0 - 0.5, c.dist / iMaxATR, c.adrR, c.erA, c.zone ? 0.0 : 1.0, inKZ ? 1.0 : 0.0, c.tier / 4.0, c.opp,
          math.min(c.rv, 3.0) / 3.0, c.obq, math.min(c.pathV, 3.0) / 3.0, math.min(c.lvlV, 3.0) / 3.0, c.fdiv, c.moA, c.emaA, newsNow ? 1.0 : 0.0,
          c.swE, c.bbrA, c.evB, c.pdA, c.domA, c.bey, c.dxyA, c.yA, c.smtA, c.hrA, c.fixA, c.asA, oexDay ? 1.0 : 0.0, mEndDay ? 1.0 : 0.0, c.irlA, c.btA, c.wallP)
-// same features as f_feats, without allocating an array per candidate
+// learned probability: logistic of the weighted features (one definition of the features, in f_feats)
 f_predC(Cand c) =>
-    float z = W.get(0) + W.get(1) * c.lp + W.get(2) * (c.conv / 100.0 - 0.7) + W.get(3) * (c.confs / 9.0 - 0.5) + W.get(4) * (c.dist / iMaxATR) +
-         W.get(5) * c.adrR + W.get(6) * c.erA + W.get(7) * (c.zone ? 0.0 : 1.0) + W.get(8) * (inKZ ? 1.0 : 0.0) + W.get(9) * (c.tier / 4.0) +
-         W.get(10) * c.opp + W.get(11) * (math.min(c.rv, 3.0) / 3.0) + W.get(12) * c.obq + W.get(13) * (math.min(c.pathV, 3.0) / 3.0) +
-         W.get(14) * (math.min(c.lvlV, 3.0) / 3.0) + W.get(15) * c.fdiv + W.get(16) * c.moA + W.get(17) * c.emaA + W.get(18) * (newsNow ? 1.0 : 0.0) +
-         W.get(19) * c.swE + W.get(20) * c.bbrA + W.get(21) * c.evB + W.get(22) * c.pdA + W.get(23) * c.domA + W.get(24) * c.bey +
-         W.get(25) * c.dxyA + W.get(26) * c.yA + W.get(27) * c.smtA + W.get(28) * c.hrA + W.get(29) * c.fixA +
-         W.get(30) * c.asA + W.get(31) * (oexDay ? 1.0 : 0.0) + W.get(32) * (mEndDay ? 1.0 : 0.0) + W.get(33) * c.irlA +
-         W.get(34) * c.btA + W.get(35) * c.wallP
+    array<float> x = f_feats(c)
+    float z = 0.0
+    for j = 0 to NF - 1
+        z += W.get(j) * x.get(j)
     f_sig(z)
 // measured hit rate for Confirmation ≥ level bucket b
 f_kRate(int b) =>
@@ -2004,7 +1996,8 @@ if nC > 0
             c.asA  := judas * c.dir
             c.irlA := irlPhase == 0 ? 0.0 : (irlPhase == 1) == c.zone ? 1.0 : -0.5
             c.btA  := iBtOn ? btPress * c.dir : 0.0
-            c.wallP := iDlOn ? f_walls(edge, c.dir) : 0.0
+            [wS, wN] = f_walls(edge, c.dir)
+            c.wallP := wS
             int cf = 0
             cf += biasA == c.dir ? 1 : 0
             cf += biasB == c.dir ? 1 : 0
@@ -2067,8 +2060,8 @@ if iThrMode == "Auto (learned)" and n70 >= iMinSamples
 
 // why the best target is not a DOL (HUD): the first gate it fails
 f_why(Cand c) =>
-    c.conv < effMinConv ? "score " + str.tostring(c.conv, "#") + "<" + str.tostring(effMinConv) :
-         c.cpot < baseMinPoT ? "PoT " + str.tostring(c.cpot, "#") + "<" + str.tostring(baseMinPoT, "#") + "%" :
+    c.conv < effMinConv ? "score " + f_i(c.conv) + "<" + str.tostring(effMinConv) :
+         c.cpot < baseMinPoT ? "PoT " + f_i(c.cpot) + "<" + f_i(baseMinPoT) + "%" :
          c.confs < baseConfs ? "✓" + str.tostring(c.confs) + "<" + str.tostring(baseConfs) + "/9" :
          iUseADR and c.adrR < 0.0 ? "beyond ADR" : c.dist < iMinDist ? "too close" : newsNow ? "news" : "—"
 // quality gate (slack > 0 = looser rule used to KEEP an already active DOL)
@@ -2181,7 +2174,7 @@ f_btIn(float top, float btm) =>
                     sv += btBV.get(i)
                     ns += 1
     [bv, sv, nb, ns]
-f_zrTry(float top, float btm, int side, string nm) =>
+f_zrTry(float top, float btm, int side) =>
     bool ok = false
     if not na(top) and not na(btm) and top > btm
         if side == 1
@@ -2193,52 +2186,20 @@ f_zrTry(float top, float btm, int side, string nm) =>
 if iZrOn and barstate.isconfirmed and inLearn
     float sep = iZrSep * atrRef
     if zrSide == 0
-        // engage the first touched zone: engine A before B, FVG before OB
-        string nm = ""
-        float  t_ = na
-        float  b_ = na
-        int    sd = 0
-        if f_zrTry(aDTop, aDBtm, 1, "")
-            nm := "BFVG " + tfAName
-            t_ := aDTop
-            b_ := aDBtm
-            sd := 1
-        else if f_zrTry(aUTop, aUBtm, -1, "")
-            nm := "SFVG " + tfAName
-            t_ := aUTop
-            b_ := aUBtm
-            sd := -1
-        else if f_zrTry(aKDT, aKDB, 1, "")
-            nm := (aKDBr == 1 ? "BuBB " : "BuOB ") + tfAName
-            t_ := aKDT
-            b_ := aKDB
-            sd := 1
-        else if f_zrTry(aKUT, aKUB, -1, "")
-            nm := (aKUBr == 1 ? "BeBB " : "BeOB ") + tfAName
-            t_ := aKUT
-            b_ := aKUB
-            sd := -1
-        else if f_zrTry(bDTop, bDBtm, 1, "")
-            nm := "BFVG " + tfBName
-            t_ := bDTop
-            b_ := bDBtm
-            sd := 1
-        else if f_zrTry(bUTop, bUBtm, -1, "")
-            nm := "SFVG " + tfBName
-            t_ := bUTop
-            b_ := bUBtm
-            sd := -1
-        else if f_zrTry(bKDT, bKDB, 1, "")
-            nm := (bKDBr == 1 ? "BuBB " : "BuOB ") + tfBName
-            t_ := bKDT
-            b_ := bKDB
-            sd := 1
-        else if f_zrTry(bKUT, bKUB, -1, "")
-            nm := (bKUBr == 1 ? "BeBB " : "BeOB ") + tfBName
-            t_ := bKUT
-            b_ := bKUB
-            sd := -1
-        if sd != 0
+        // engage the first touched zone: engine A before B, FVG before OB (even index = support, odd = resistance)
+        array<float> zT = array.from(aDTop, aUTop, aKDT, aKUT, bDTop, bUTop, bKDT, bKUT)
+        array<float> zB = array.from(aDBtm, aUBtm, aKDB, aKUB, bDBtm, bUBtm, bKDB, bKUB)
+        int k = -1
+        for j = 0 to 7
+            if f_zrTry(zT.get(j), zB.get(j), j % 2 == 0 ? 1 : -1)
+                k := j
+                break
+        if k >= 0
+            int    sd = k % 2 == 0 ? 1 : -1
+            int    br = k == 2 ? aKDBr : k == 3 ? aKUBr : k == 6 ? bKDBr : bKUBr
+            string nm = (k % 4 < 2 ? (sd == 1 ? "BFVG " : "SFVG ") : (sd == 1 ? "Bu" : "Be") + (br == 1 ? "BB " : "OB ")) + (k < 4 ? tfAName : tfBName)
+            float  t_ = zT.get(k)
+            float  b_ = zB.get(k)
             zrT     := t_
             zrB     := b_
             zrSide  := sd
@@ -2297,9 +2258,9 @@ zrP := zrSide != 0 ? 100.0 * f_zrProb(zrKb) : na
 string zrTxt = ""
 if zrSide != 0
     string dolTxt = primI >= 0 and cs.size() > primI and cs.get(primI).dir == zrSide ? "\n→ DOL " + cs.get(primI).name + " " + cs.get(primI).tf : ""
-    zrTxt := zrName + " · toque " + str.tostring(zrTouch) + "\nvol " + str.tostring(zrDom, "#") + "% compra / " + str.tostring(100.0 - zrDom, "#") + "% venta" +
+    zrTxt := zrName + " · toque " + str.tostring(zrTouch) + "\nvol " + f_i(zrDom) + "% compra / " + f_i(100.0 - zrDom) + "% venta" +
          (zrBtB + zrBtS > 0 ? "\n🐋 " + str.tostring(zrBtB) + " compra / " + str.tostring(zrBtS) + " venta" : "") +
-         "\n" + (zrSide == 1 ? "▲ rebote " : "▼ rebote ") + str.tostring(zrP, "#") + "% · ruptura " + str.tostring(100.0 - zrP, "#") + "% (n " + str.tostring(zrN.get(zrKb)) + ")" + dolTxt
+         "\n" + (zrSide == 1 ? "▲ rebote " : "▼ rebote ") + f_i(zrP) + "% · ruptura " + f_i(100.0 - zrP) + "% (n " + str.tostring(zrN.get(zrKb)) + ")" + dolTxt
 if iZrOn and iZrShow and drawNow
     label.delete(zrLbl)
     box.delete(zrBox)
@@ -2375,8 +2336,7 @@ if barstate.isconfirmed and inLearn
         sweptName := primName
         if iGhosts > 0
             ghostL.push(line.new(primT, primLvl, time, primLvl, xloc = xloc.bar_time, color = color.new(cAcc, 45), style = line.style_dotted, width = 2))
-            ghostLb.push(label.new(time, primLvl, "✓ " + primName, xloc = xloc.bar_time, style = label.style_label_left, color = CLEAR,
-                 textcolor = color.new(cAcc, 35), size = size.tiny, text_font_family = font.family_monospace))
+            ghostLb.push(f_tl(time, primLvl, "✓ " + primName, label.style_label_left, CLEAR, color.new(cAcc, 35)))
             if ghostL.size() > iGhosts
                 ghostL.shift().delete()
                 ghostLb.shift().delete()
@@ -2619,10 +2579,10 @@ if iShowSig and barstate.isconfirmed and inLearn
             tRisk  := risk
             evSell := sell and tShown
             evBuy  := not sell and tShown
-            string hist = nCfg >= iMinSigSamp ? " · " + str.tostring(100.0 * gW.get(safety) / nCfg, "#") + "% hist" : ""
+            string hist = nCfg >= iMinSigSamp ? " · " + f_i(100.0 * gW.get(safety) / nCfg) + "% hist" : ""
             float  pTP = f_p2b(math.abs(activeLvl - close), risk, armDir)
-            string txt = (sell ? "▼ SELL" : "▲ BUY") + "\n" + armName + " → " + cs.get(primI).name + " · RR " + str.tostring(rr, "#.0") +
-                 " · ★" + str.tostring(safety) + "/5" + hist + "\nTP before SL ≈ " + str.tostring(pTP, "#") + "%" +
+            string txt = (sell ? "▼ SELL" : "▲ BUY") + "\n" + armName + " → " + cs.get(primI).name + " · RR " + f_d1(rr) +
+                 " · ★" + str.tostring(safety) + "/5" + hist + "\nTP before SL ≈ " + f_i(pTP) + "%" +
                  (ifvgOk ? " · IFVG ✔" : "") + (na(vwMid) ? "" : (armDir == 1 ? close <= vwMid : close >= vwMid) ? " · VWAP ✔" : " · VWAP ✖")
             if tShown
                 tLbl := label.new(bar_index, sell ? high : low, txt, style = sell ? label.style_label_down : label.style_label_up,
@@ -2645,111 +2605,54 @@ if iShowSig and barstate.isconfirmed and inLearn
         else if bar_index - armBar >= iSigBars or (armDir == -1 and close > armExt) or (armDir == 1 and close < armExt)
             armDir := 0
 
-// ───────────────────────────────────────────── CHART-TF STRUCTURE (opt.) ────
-var float msH = na
-var int   msHt = na
-var bool  msHUsed = true
-var float msL = na
-var int   msLt = na
-var bool  msLUsed = true
-var int   msTrend = 0
-var array<line>  msLines = array.new<line>()
-var array<label> msLbls  = array.new<label>()
-mph = ta.pivothigh(high, iMsLen, iMsLen)
-mpl = ta.pivotlow(low, iMsLen, iMsLen)
-bool evMS = false
-if iShowMS and barstate.isconfirmed and inLearn
-    if not na(mph)
-        msH := mph
-        msHt := time[iMsLen]
-        msHUsed := false
-    if not na(mpl)
-        msL := mpl
-        msLt := time[iMsLen]
-        msLUsed := false
-    if not na(msH) and not msHUsed and close > msH
-        msHUsed := true
-        evMS := true
-        msLines.push(line.new(msHt, msH, time, msH, xloc = xloc.bar_time, color = color.new(cAcc, 40), style = line.style_dashed))
-        msLbls.push(label.new(time, msH, msTrend < 0 ? "MSS" : "BOS", xloc = xloc.bar_time, style = label.style_label_down, color = CLEAR,
-             textcolor = color.new(cAcc, 20), size = size.tiny, text_font_family = font.family_monospace))
-        msTrend := 1
-    if not na(msL) and not msLUsed and close < msL
-        msLUsed := true
-        evMS := true
-        msLines.push(line.new(msLt, msL, time, msL, xloc = xloc.bar_time, color = color.new(cBear, 40), style = line.style_dashed))
-        msLbls.push(label.new(time, msL, msTrend > 0 ? "MSS" : "BOS", xloc = xloc.bar_time, style = label.style_label_up, color = CLEAR,
-             textcolor = color.new(cBear, 20), size = size.tiny, text_font_family = font.family_monospace))
-        msTrend := -1
-    if msLines.size() > 30
-        msLines.shift().delete()
-        msLbls.shift().delete()
-
 // ─────────────────────────────────────────────────────────────── VISUALS ────
 f_ck(float v) =>
     v >= 0.2 ? "✔" : v <= -0.2 ? "✖" : "·"
 f_tip(Cand c) =>
-    string t = c.name + " " + c.tf + (c.dir == 1 ? " ▲" : " ▼") + "\nScore " + str.tostring(c.conv, "#") + "/100 · PoT AI " + str.tostring(c.cpot, "#") + "% · ✓" + str.tostring(c.confs) + "/9"
+    string t = c.name + " " + c.tf + (c.dir == 1 ? " ▲" : " ▼") + "\nScore " + f_i(c.conv) + "/100 · PoT AI " + f_i(c.cpot) + "% · ✓" + str.tostring(c.confs) + "/9"
     t += "\n" + f_ck(biasC == c.dir ? 1 : biasC == 0 ? 0 : -1) + " 4H  " + f_ck(biasA == c.dir ? 1 : biasA == 0 ? 0 : -1) + " 1H  " + f_ck(biasB == c.dir ? 1 : biasB == 0 ? 0 : -1) + " 15m  " + f_ck(c.emaA) + " EMA 1H"
     t += "\n" + f_ck(c.swE) + " Sweep+MSS  " + f_ck(c.evB) + " OF events  " + f_ck(c.fdiv) + " CVD div  " + f_ck(c.bbrA) + " BBR"
-    t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + str.tostring(flowPct, "#") + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
-    t += (iBtOn or iDlOn) ? "\n" + f_ck(c.btA) + " Big trades  " + f_ck(-c.wallP) + " DOM walls (" + str.tostring(f_wallN(f_edge(c), c.dir)) + ")" : ""
+    t += "\n" + f_ck((flowPct - 50.0) / 10.0 * c.dir) + " Flow " + f_i(flowPct) + "%  " + f_ck(c.domA) + " VP dominance  " + f_ck(1.0 - c.pathV) + " LVN path"
+    [w0, wn] = f_walls(f_edge(c), c.dir)
+    t += (iBtOn or iDlOn) ? "\n" + f_ck(c.btA) + " Big trades  " + f_ck(-c.wallP) + " DOM walls (" + str.tostring(wn) + ")" : ""
     t += "\n" + f_ck(c.irlA) + (irlPhase == 1 ? " ERL→IRL  " : irlPhase == -1 ? " IRL→ERL  " : " IRL/ERL  ") + f_ck(c.asA) + " Asia Judas  " + (asset == 0 ? f_ck(c.fixA) + " LBMA fix  " : "") + (oexDay ? "· OpEx day  " : "") + (mEndDay ? "· Month end  " : "") + (claimsNear ? "· Claims" : "")
     t += "\n" + f_ck(c.dxyA) + (macOk ? " DXY+Macro" + (macShock ? " ⚡" : "") + " (ρ " : " DXY (ρ ") + str.tostring(dxCorr, "#.00") + ")  " + f_ck(c.yA) + " US10Y (ρ " + str.tostring(yCorr, "#.00") + ")  " + f_ck(c.smtA) + " SMT  " + f_ck(c.hrA) + " Hour drift"
-    t += macOk ? "\n" + f_ck(macScore * c.dir) + " Macro " + str.tostring(100 * macScore, "#") + (macShock ? " ⚡ rates shock" : "") +
-         "  · 2Y " + (mY2Ok ? (mY2Day > 0 ? "+" : "") + str.tostring(mY2Day, "#.0") + "bp" : "—") + "  · Fed " + (mFedOk ? (mFedBp > 0 ? "+" : "") + str.tostring(mFedBp, "#.0") + "bp" : "—") +
-         "  · VIX " + (mVxOk ? str.tostring(mVxv, "#.0") : "—") + (asset == 2 ? "  · NDX " : "  · S&P ") + (mSpOk ? (mSpZ >= 0.2 ? "▲" : mSpZ <= -0.2 ? "▼" : "◆") : "—") + (mLiq ? "  · liquidation" : "") +
+    t += macOk ? "\n" + f_ck(macScore * c.dir) + " Macro " + f_i(100 * macScore) + (macShock ? " ⚡ rates shock" : "") +
+         "  · 2Y " + (mY2Ok ? (mY2Day > 0 ? "+" : "") + f_d1(mY2Day) + "bp" : "—") + "  · Fed " + (mFedOk ? (mFedBp > 0 ? "+" : "") + f_d1(mFedBp) + "bp" : "—") +
+         "  · VIX " + (mVxOk ? f_d1(mVxv) : "—") + (asset == 2 ? "  · NDX " : "  · S&P ") + (mSpOk ? (mSpZ >= 0.2 ? "▲" : mSpZ <= -0.2 ? "▼" : "◆") : "—") + (mLiq ? "  · liquidation" : "") +
          (cbpOk ? "  · CB prem " + str.tostring(nz(cbpV), "#.000") + "%" : "") : ""
     t += "\n" + f_ck(c.pdA) + " Premium/Discount  " + f_ck(c.moA) + " Midnight open  " + f_ck(c.bey) + " Liquidity beyond"
-    t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + str.tostring(c.rv, "#.0") + "x" : "")
+    t += "\n" + f_ck(c.adrR) + " Inside ADR  " + f_ck(-c.opp * 2.0 + 0.5) + " Opposite side  " + (c.obq > 0 ? "OB q " + str.tostring(c.obq, "#.00") : c.rv > 0 ? "Gap vol " + f_d1(c.rv) + "x" : "")
     t
 
 // ── Big Trades bubbles (kept as they appear) and DOM levels (redrawn)
 // bubbles as plot shapes (not labels: they are never garbage-collected and stay on the whole history).
-// Per bar: the largest big buy and the largest big sell. Like ATAS, the bubble grows with the trade: five sizes by how far
+// Per bar: the largest big trade, coloured by its side. Like ATAS, the bubble grows with the trade: five sizes by how far
 // it beats the adaptive threshold (< 1.3× · 1.3–1.8× · 1.8–2.6× · 2.6–4× · ≥ 4×), translucent so the candles stay readable.
 float bbP = na
 float bbM = 0.0
 float bbQ = na
-float bsP = na
-float bsM = 0.0
-float bsQ = na
+int   bbD = 0
 if btBP.size() > 0
     for i = 0 to btBP.size() - 1
-        float m = btBR.get(i)
-        if btBD.get(i) == 1 and m > bbM
-            bbM := m
+        if btBR.get(i) > bbM
+            bbM := btBR.get(i)
             bbP := btBP.get(i)
             bbQ := btBQ.get(i)
-        else if btBD.get(i) == -1 and m > bsM
-            bsM := m
-            bsP := btBP.get(i)
-            bsQ := btBQ.get(i)
-bool btVis = iBtOn and iBtShow
-cBuyB  = iBtCB
-cSellB = iBtCS
-plotshape(btVis and bbM < 1.3 ? bbP : na, "Big trade compra · 1", shape.circle, location.absolute, cBuyB, size = size.tiny, display = display.pane)
-plotshape(btVis and bbM >= 1.3 and bbM < 1.8 ? bbP : na, "Big trade compra · 2", shape.circle, location.absolute, cBuyB, size = size.small, display = display.pane)
-plotshape(btVis and bbM >= 1.8 and bbM < 2.6 ? bbP : na, "Big trade compra · 3", shape.circle, location.absolute, cBuyB, size = size.normal, display = display.pane)
-plotshape(btVis and bbM >= 2.6 and bbM < 4.0 ? bbP : na, "Big trade compra · 4", shape.circle, location.absolute, cBuyB, size = size.large, display = display.pane)
-plotshape(btVis and bbM >= 4.0 ? bbP : na, "Big trade compra · 5", shape.circle, location.absolute, cBuyB, size = size.huge, display = display.pane)
-plotshape(btVis and bsM < 1.3 ? bsP : na, "Big trade venta · 1", shape.circle, location.absolute, cSellB, size = size.tiny, display = display.pane)
-plotshape(btVis and bsM >= 1.3 and bsM < 1.8 ? bsP : na, "Big trade venta · 2", shape.circle, location.absolute, cSellB, size = size.small, display = display.pane)
-plotshape(btVis and bsM >= 1.8 and bsM < 2.6 ? bsP : na, "Big trade venta · 3", shape.circle, location.absolute, cSellB, size = size.normal, display = display.pane)
-plotshape(btVis and bsM >= 2.6 and bsM < 4.0 ? bsP : na, "Big trade venta · 4", shape.circle, location.absolute, cSellB, size = size.large, display = display.pane)
-plotshape(btVis and bsM >= 4.0 ? bsP : na, "Big trade venta · 5", shape.circle, location.absolute, cSellB, size = size.huge, display = display.pane)
+            bbD := btBD.get(i)
+bbP := iBtOn and iBtShow ? bbP : na
+cBub = bbD == 1 ? iBtCB : iBtCS
+plotshape(bbM < 1.3 ? bbP : na, "Big trade · 1", shape.circle, location.absolute, cBub, size = size.tiny, display = display.pane)
+plotshape(bbM >= 1.3 and bbM < 1.8 ? bbP : na, "Big trade · 2", shape.circle, location.absolute, cBub, size = size.small, display = display.pane)
+plotshape(bbM >= 1.8 and bbM < 2.6 ? bbP : na, "Big trade · 3", shape.circle, location.absolute, cBub, size = size.normal, display = display.pane)
+plotshape(bbM >= 2.6 and bbM < 4.0 ? bbP : na, "Big trade · 4", shape.circle, location.absolute, cBub, size = size.large, display = display.pane)
+plotshape(bbM >= 4.0 ? bbP : na, "Big trade · 5", shape.circle, location.absolute, cBub, size = size.huge, display = display.pane)
 // volume written on the bubble (medium size and up), the 40 most recent
-f_kfmt(float v) =>
-    v >= 1e6 ? str.tostring(v / 1e6, "#.#") + "M" : v >= 1e3 ? str.tostring(v / 1e3, "#.#") + "K" : str.tostring(v, "#")
 var array<label> btTxt = array.new<label>()
-if btVis and iBtTxt and barstate.isconfirmed and bar_index > last_bar_index - 2000
-    if not na(bbP) and bbM >= 1.8
-        btTxt.push(label.new(bar_index, bbP, f_kfmt(bbQ), style = label.style_label_center, color = color(na), textcolor = color.white,
-             size = bbM >= 4.0 ? size.small : size.tiny, text_font_family = font.family_monospace))
-    if not na(bsP) and bsM >= 1.8
-        btTxt.push(label.new(bar_index, bsP, f_kfmt(bsQ), style = label.style_label_center, color = color(na), textcolor = color.white,
-             size = bsM >= 4.0 ? size.small : size.tiny, text_font_family = font.family_monospace))
-    while btTxt.size() > 40
+if iBtTxt and barstate.isconfirmed and bbM >= 1.8 and not na(bbP) and bar_index > last_bar_index - 2000
+    btTxt.push(label.new(bar_index, bbP, bbQ >= 1e6 ? str.tostring(bbQ / 1e6, "#.#") + "M" : bbQ >= 1e3 ? str.tostring(bbQ / 1e3, "#.#") + "K" : f_i(bbQ),
+         style = label.style_label_center, color = color(na), textcolor = color.white, size = bbM >= 4.0 ? size.small : size.tiny, text_font_family = font.family_monospace))
+    if btTxt.size() > 40
         btTxt.shift().delete()
 // ─────────────────────────────────────────────────────────────── VISUALS (draw) ──
 var array<line>  dLines  = array.new<line>()
@@ -2788,10 +2691,9 @@ if drawNow
         dLines.push(line.new(p.t, edge, xR, edge, xloc = xloc.bar_time, color = conflict ? color.new(cAcc, 55) : cAcc, width = 3))
         dLines.push(line.new(time, close, xR, edge, xloc = xloc.bar_time, color = color.new(cAcc, 35), style = line.style_dotted, width = 1))
         int bars = int((time - p.t) / tms)
-        dLabels.push(label.new(int(p.t + (xR - p.t) / 2), edge, "1. " + p.name + " · " + str.tostring(bars) + " bars", xloc = xloc.bar_time,
-             style = label.style_label_center, color = cBg, textcolor = color.new(cAcc, 25), size = size.tiny, text_font_family = font.family_monospace))
+        dLabels.push(f_tl(int(p.t + (xR - p.t) / 2), edge, "1. " + p.name + " · " + str.tostring(bars) + " bars", label.style_label_center, cBg, color.new(cAcc, 25)))
         dLabels.push(label.new(xR, edge, "◆ " + f_grade(p.conv) + "  " + p.name + (p.merged > 0 ? "  ⊕" + str.tostring(p.merged) : "") + "\n" +
-             p.tf + "  " + str.tostring(p.cpot, "#.0") + "%  ✓" + str.tostring(p.confs) + "/9" + (conflict ? "  ⚠" : ""), xloc = xloc.bar_time, style = label.style_label_left, color = cRow,
+             p.tf + "  " + f_d1(p.cpot) + "%  ✓" + str.tostring(p.confs) + "/9" + (conflict ? "  ⚠" : ""), xloc = xloc.bar_time, style = label.style_label_left, color = cRow,
              textcolor = cAcc, size = size.small, textalign = text.align_left, text_font_family = font.family_monospace, tooltip = f_tip(p)))
 
     // ── candidate ladder (runner-ups)
@@ -2804,9 +2706,7 @@ if drawNow
                 drawn.set(i, true)
                 float e = f_edge(c)
                 dLines.push(line.new(c.t, e, xL2, e, xloc = xloc.bar_time, color = color.new(cAcc, 55), style = line.style_dashed, width = 1))
-                dLabels.push(label.new(xL2, e, str.tostring(rank) + ". " + c.name + " " + c.tf + " · " + str.tostring(c.conv, "#"),
-                     xloc = xloc.bar_time, style = label.style_label_left, color = CLEAR, textcolor = color.new(cAcc, 40), size = size.tiny,
-                     text_font_family = font.family_monospace))
+                dLabels.push(f_tl(xL2, e, str.tostring(rank) + ". " + c.name + " " + c.tf + " · " + f_i(c.conv), label.style_label_left, CLEAR, color.new(cAcc, 40)))
                 rank += 1
 
     // ── anchor FVG: nearest imbalance on the opposite side of the draw
@@ -2823,8 +2723,7 @@ if drawNow
             Cand  an  = cs.get(aI)
             float mid = (an.top + an.btm) / 2.0
             dLines.push(line.new(an.t, mid, xL2, mid, xloc = xloc.bar_time, color = color.new(cAcc, 50), style = line.style_dotted, width = 1))
-            dLabels.push(label.new(xL2, mid, "+ ANCHOR " + an.name + " " + an.tf, xloc = xloc.bar_time, style = label.style_label_left,
-                 color = cRow, textcolor = color.new(cTxt, 30), size = size.tiny, text_font_family = font.family_monospace))
+            dLabels.push(f_tl(xL2, mid, "+ ANCHOR " + an.name + " " + an.tf, label.style_label_left, cRow, color.new(cTxt, 30)))
 
     // ── remaining liquidity levels / FVG zones
     if nC > 0
@@ -2833,20 +2732,18 @@ if drawNow
             if c.zone
                 if iShowFvg
                     dBoxes.push(box.new(c.t, c.top, xL2, c.btm, xloc = xloc.bar_time, border_color = color.new(cAcc, 50), border_width = 1,
-                         bgcolor = color.new(cAcc, drawn.get(i) ? 86 : 90), text = c.name + " " + c.tf + (c.conv > 0 ? " · " + str.tostring(c.cpot, "#") + "%" : ""), text_size = size.tiny,
+                         bgcolor = color.new(cAcc, drawn.get(i) ? 86 : 90), text = c.name + " " + c.tf + (c.conv > 0 ? " · " + f_i(c.cpot) + "%" : ""), text_size = size.tiny,
                          text_color = color.new(cAcc, 45), text_halign = text.align_right, text_valign = text.align_center,
                          text_font_family = font.family_monospace))
             else if iShowLevels and not drawn.get(i) and c.name != "R20"
                 float e = f_edge(c)
                 dLines.push(line.new(c.t, e, xL2, e, xloc = xloc.bar_time, color = color.new(cMute, 40), style = line.style_dotted, width = 1))
-                dLabels.push(label.new(xL2, e, c.name, xloc = xloc.bar_time, style = label.style_label_left, color = CLEAR,
-                     textcolor = color.new(cMute, 10), size = size.tiny, text_font_family = font.family_monospace))
+                dLabels.push(f_tl(xL2, e, c.name, label.style_label_left, CLEAR, color.new(cMute, 10)))
 
     // ── midnight (NY) open reference
     if iShowLevels and not na(mop)
         dLines.push(line.new(mopT, mop, xL2, mop, xloc = xloc.bar_time, color = color.new(cMute, 30), style = line.style_dashed, width = 1))
-        dLabels.push(label.new(xL2, mop, asset == 2 ? "UTC open" : "MOP", xloc = xloc.bar_time, style = label.style_label_left, color = CLEAR,
-             textcolor = color.new(cMute, 10), size = size.tiny, text_font_family = font.family_monospace))
+        dLabels.push(f_tl(xL2, mop, asset == 2 ? "UTC open" : "MOP", label.style_label_left, CLEAR, color.new(cMute, 10)))
 
     // ── HUD
     if iShowHud
@@ -2863,19 +2760,19 @@ if drawNow
             else
                 f_hud(1, "◇ WAITING · " + s.name + " " + s.tf, f_why(s), cMute, cMute, cRow)
             bool aiReady = aiN >= iMinSamples
-            f_hud(2, "PoT AI " + str.tostring(iHorizon) + "b", aiReady ? f_bar(s.cpot) + " " + str.tostring(s.cpot, "#.0") + "%" :
-                 "learning · n " + str.tostring(aiN) + " · ~" + str.tostring(s.cpot, "#") + "%", cMute, aiReady ? vc : cMute, cBg)
-            f_hud(3, "Score ≥" + str.tostring(effMinConv) + " ✓" + str.tostring(s.confs) + "/9", f_bar(s.conv) + " " + str.tostring(s.conv, "#") + "/100", cMute, vc, cBg)
+            f_hud(2, "PoT AI " + str.tostring(iHorizon) + "b", aiReady ? f_bar(s.cpot) + " " + f_d1(s.cpot) + "%" :
+                 "learning · n " + str.tostring(aiN) + " · ~" + f_i(s.cpot) + "%", cMute, aiReady ? vc : cMute, cBg)
+            f_hud(3, "Score ≥" + str.tostring(effMinConv) + " ✓" + str.tostring(s.confs) + "/9", f_bar(s.conv) + " " + f_i(s.conv) + "/100", cMute, vc, cBg)
             f_hud(4, "Distance", str.tostring(s.dist, "#.##") + " × " + tfBName + " ATR " + (s.dir == 1 ? "↑" : "↓"), cMute, vc, cBg)
         else
             f_hud(1, "◇ NO TARGET", "in range", cMute, cMute, cRow)
         if conflict and oppI >= 0
             Cand oc = cs.get(oppI)
-            f_hud(5, "⚠ CONFLICT", (oc.dir == 1 ? "↑ " : "↓ ") + oc.name + " " + oc.tf + " " + str.tostring(oc.cpot, "#") + "%", cBear, cBear, cRow)
+            f_hud(5, "⚠ CONFLICT", (oc.dir == 1 ? "↑ " : "↓ ") + oc.name + " " + oc.tf + " " + f_i(oc.cpot) + "%", cBear, cBear, cRow)
         else
             if drvOk
                 string dxTxt = (dxOk ? (dxMom > 0.1 ? "▲ " : dxMom < -0.1 ? "▼ " : "◆ ") + "ρ " + str.tostring(dxCorr, "#.00") : "—") +
-                     (macOk ? "  M " + (macShock ? "⚡" : macScore >= 0.2 ? "▲" : macScore <= -0.2 ? "▼" : "◆") + str.tostring(100 * macScore, "#") : "") +
+                     (macOk ? "  M " + (macShock ? "⚡" : macScore >= 0.2 ? "▲" : macScore <= -0.2 ? "▼" : "◆") + f_i(100 * macScore) : "") +
                      "  → " + assetLow + " " + (drvScore >= 0.2 ? "▲" : drvScore <= -0.2 ? "▼" : "◆")
                 f_hud(5, macOk ? "DXY · Macro" : "DXY", dxTxt, cMute, drvScore >= 0.2 ? cAcc : drvScore <= -0.2 ? cBear : cMute, cBg)
             else
@@ -2892,11 +2789,11 @@ if drawNow
                     sBest := c.dist
                     sTgt  := c.name
         if iUseCal and not na(evMins) and evMins <= 180 and evMins >= -iNewsPost
-            f_hud(6, "📰 " + evName, evMins >= 0 ? "in " + str.tostring(evMins, "#") + " min" : "live · wait", cBear, cBear, cRow)
+            f_hud(6, "📰 " + evName, evMins >= 0 ? "in " + f_i(evMins) + " min" : "live · wait", cBear, cBear, cRow)
         else
             string asTxt = inAsia or na(asRH) ? "" : asHS and not asLS ? "  AsiaH✓" : asLS and not asHS ? "  AsiaL✓" : asHS and asLS ? "  Asia✓✓" : ""
             f_hud(6, "Session " + sesName, (sDir == 1 ? "▲ UP" : "▼ DOWN") + "  → " + sTgt + asTxt, cMute, sDir == 1 ? cAcc : cBear, cBg)
-        f_hud(7, "Order Flow", (flowPct >= 50 ? "BUY " : "SELL ") + str.tostring(flowPct >= 50 ? flowPct : 100 - flowPct, "#") + "%",
+        f_hud(7, "Order Flow", (flowPct >= 50 ? "BUY " : "SELL ") + f_i(flowPct >= 50 ? flowPct : 100 - flowPct) + "%",
              cMute, flowPct >= 55 ? cAcc : flowPct <= 45 ? cBear : cMute, cBg)
         int  tfDir = primI >= 0 ? cs.get(primI).dir : 0
         int  tfAg  = (biasC == tfDir ? 1 : 0) + (biasA == tfDir ? 1 : 0) + (biasB == tfDir ? 1 : 0)
@@ -2912,11 +2809,11 @@ if drawNow
                 Cand c = cs.get(i)
                 if i != primI and c.conv > 0 and row <= 15
                     f_hud(row, str.tostring(row - 11) + ". " + c.name + " " + c.tf + (c.dir == 1 ? " ↑" : " ↓"),
-                         str.tostring(c.conv, "#") + " · " + str.tostring(c.cpot, "#") + "%", cTxt, c.conv >= effMinConv ? cAcc : cMute, cBg)
+                         f_i(c.conv) + " · " + f_i(c.cpot) + "%", cTxt, c.conv >= effMinConv ? cAcc : cMute, cBg)
                     row += 1
         if iShowStats
             f_hud(16, "DOL hit ≥" + str.tostring(effMinConv) + (iThrMode == "Fixed" ? "" : " auto"),
-                 gateN > 0 ? str.tostring(gateRate, "#") + "% · n " + str.tostring(gateN) : "learning…", cMute, gateRate >= iTargetHit ? cAcc : cTxt, cBg)
+                 gateN > 0 ? f_i(gateRate) + "% · n " + str.tostring(gateN) : "learning…", cMute, gateRate >= iTargetHit ? cAcc : cTxt, cBg)
             int   sN = 0
             int   sW = 0
             float sR = 0.0
@@ -2924,10 +2821,10 @@ if drawNow
                 sN += gN.get(j)
                 sW += gW.get(j)
                 sR += gR.get(j)
-            f_hud(17, "Signals", sN > 0 ? str.tostring(100.0 * sW / sN, "#") + "% · " + str.tostring(sR / sN, "+#.##;-#.##") + "R · n " + str.tostring(sN) : "learning…",
+            f_hud(17, "Signals", sN > 0 ? f_i(100.0 * sW / sN) + "% · " + str.tostring(sR / sN, "+#.##;-#.##") + "R · n " + str.tostring(sN) : "learning…",
                  cMute, sR > 0 ? cAcc : sN > 0 ? cBear : cTxt, cBg)
         string cntLbl = iCountMode == "Trading day" ? "DOL today" : "DOL NY 9:30" + (inNyCash ? "" : " ·closed")
-        f_hud(18, cntLbl, "✓ " + str.tostring(dHit) + " / " + str.tostring(dNew) + (dNew > 0 ? " · " + str.tostring(100.0 * dHit / dNew, "#") + "%" : ""),
+        f_hud(18, cntLbl, "✓ " + str.tostring(dHit) + " / " + str.tostring(dNew) + (dNew > 0 ? " · " + f_i(100.0 * dHit / dNew) + "%" : ""),
              cMute, dNew > 0 and 100.0 * dHit / dNew >= iTargetHit ? cAcc : cTxt, cRow)
         if not known
             f_hud(19, "⚠ Symbol", "set Asset Profile", cBear, cBear, cBg)
@@ -2939,14 +2836,8 @@ if drawNow
             bool  slHit = md == 1 ? close <= iMySL : close >= iMySL
             float myRR  = math.abs(iMyTP - iMyEntry) / math.max(math.abs(iMyEntry - iMySL), syminfo.mintick)
             float myP   = tpHit or slHit ? 0.0 : f_p2b(math.abs(iMyTP - close), math.abs(close - iMySL), md)
-            string mv   = tpHit ? "TP reached" : slHit ? "SL reached" : "TP first " + str.tostring(myP, "#") + "% · RR " + str.tostring(myRR, "#.0")
+            string mv   = tpHit ? "TP reached" : slHit ? "SL reached" : "TP first " + f_i(myP) + "% · RR " + f_d1(myRR)
             f_hud(20, "My trade " + (md == 1 ? "▲" : "▼"), mv, cTxt, tpHit or myP >= 50 ? cAcc : cBear, cRow)
-
-// ──────────────────────────────────────────────── ORDER-FLOW IMBALANCE ──────
-imbUp = iShowImb and barstate.isconfirmed and vol > 0 and rvol >= iImbRvol and delta / vol >= 0.5
-imbDn = iShowImb and barstate.isconfirmed and vol > 0 and rvol >= iImbRvol and delta / vol <= -0.5
-plotshape(imbUp, "Buy Imbalance", shape.triangleup, location.belowbar, color.new(cAcc, 30), size = size.tiny)
-plotshape(imbDn, "Sell Imbalance", shape.triangledown, location.abovebar, color.new(cBear, 30), size = size.tiny)
 
 // ── 🔥 hot zones, drawn after everything else so they are never the first to be garbage-collected
 var array<box>   dlBoxes = array.new<box>()
@@ -2981,9 +2872,9 @@ if iDlOn and iDlShow and drawNow
                 dlBoxes.push(box.new(x0, lv + hz, x1, lv - hz, border_color = color(na), bgcolor = color.new(hc, 86)))
                 dlBoxes.push(box.new(x0, lv + hz * 0.55, x1, lv - hz * 0.55, border_color = color(na), bgcolor = color.new(hc, 72)))
                 dlBoxes.push(box.new(x0, lv + hz * 0.18, x1, lv - hz * 0.18, border_color = color.new(hc, 10), border_width = 1, bgcolor = color.new(hc, 35)))
-                dlLbls.push(label.new(x1, lv, (res ? "▼ " : "▲ ") + str.tostring(st, "#.0") + "×  " + str.tostring(lv, format.mintick), style = label.style_label_left,
+                dlLbls.push(label.new(x1, lv, (res ? "▼ " : "▲ ") + f_d1(st) + "×  " + str.tostring(lv, format.mintick), style = label.style_label_left,
                      color = color.new(hc, 15), textcolor = #0B0A07, size = size.small, text_font_family = font.family_monospace,
-                     tooltip = "Hot zone · liquidez en reposo aproximada (" + (res ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + str.tostring(st, "#.0") + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
+                     tooltip = "Hot zone · liquidez en reposo aproximada (" + (res ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + f_d1(st) + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
 
 // ─────────────────────────────────────────────────────────────── ALERTS ─────
 alertcondition(evNew,   "DOL ≥ threshold active", "DOL Engine Pro · new high-confirmation DOL on {{ticker}}")
@@ -2994,7 +2885,6 @@ alertcondition(evTP,    "Signal TP (DOL reached)", "DOL Engine Pro · signal rea
 alertcondition(evSL,    "Signal SL hit",          "DOL Engine Pro · signal stopped out on {{ticker}}")
 alertcondition(evInval, "Signal invalidated",     "DOL Engine Pro · DOL flipped against the open signal on {{ticker}}")
 alertcondition(evConflict, "DOL conflict",        "DOL Engine Pro · opposite target is now more probable than the active DOL on {{ticker}}")
-alertcondition(evMS,    "BOS / MSS",              "DOL Engine Pro · structure break on {{ticker}}")
 alertcondition(evZrTouch, "Zone touched (FVG / OB)", "DOL Engine Pro · price touched an FVG / OB zone on {{ticker}}")
 alertcondition(evZrBreak, "Zone broken (FVG / OB)", "DOL Engine Pro · an FVG / OB zone broke on {{ticker}}")
 alertcondition(mShockStart, "Rates shock (2Y)",    "DOL Engine Pro · rates shock in the 2Y yield on {{ticker}}")
@@ -3038,51 +2928,49 @@ f_dolMsg(Cand p) =>
     float edge = f_edge(p)
     float dPts = math.abs(edge - close)
     int    age  = int((time - p.t) / (timeframe.in_seconds(timeframe.period) * 1000))
-    string b = "◆ " + f_grade(p.conv) + "  " + p.name + (p.merged > 0 ? "  ⊕" + str.tostring(p.merged) : "") + "  " + p.tf + "  " + str.tostring(p.cpot, "#.0") + "%  ✓" + str.tostring(p.confs) + "/9" + (conflict ? "  ⚠" : "")
-    b += "\nObjetivo: " + p.name + " " + p.tf + " @ " + f_px(edge) + (p.zone ? "  (zona " + f_px(p.btm) + " – " + f_px(p.top) + ")" : "") +
-         " · creado hace " + str.tostring(age) + " velas" + (p.merged > 0 ? " · ⊕" + str.tostring(p.merged) + " niveles juntos" : "")
-    b += "\nPrecio: " + f_px(close) + " · distancia " + str.tostring(dPts, format.mintick) + " (" + str.tostring(p.dist, "#.0") + "× ATR " + tfBName + ")"
-    b += "\nPoT AI: " + str.tostring(p.cpot, "#") + "% · Score " + str.tostring(p.conv, "#") + "/100 (" + f_grade(p.conv) + ") · confirmaciones " + str.tostring(p.confs) + "/9"
-    b += "\nSesgo: 4H " + f_arrow(biasC) + " · 1H " + f_arrow(biasA) + " · 15m " + f_arrow(biasB)
-    b += "\n4H " + f_yn(biasC == p.dir) + " 1H " + f_yn(biasA == p.dir) + " 15m " + f_yn(biasB == p.dir) + " · flujo " + f_yn(p.dir == 1 ? flowPct >= 55 : flowPct <= 45) +
+    string b = "◆ " + f_grade(p.conv) + "  " + p.name + (p.merged > 0 ? "  ⊕" + str.tostring(p.merged) : "") + "  " + p.tf + "  " + f_d1(p.cpot) + "%  ✓" + str.tostring(p.confs) + "/9 · Score " + f_i(p.conv) + (conflict ? "  ⚠" : "")
+    b += "\nObjetivo: " + p.name + " " + p.tf + " @ " + f_px(edge) + (p.zone ? "  (zona " + f_px(p.btm) + " – " + f_px(p.top) + ")" : "") + " · creado hace " + str.tostring(age) + " velas"
+    b += "\nPrecio: " + f_px(close) + " · distancia " + str.tostring(dPts, format.mintick) + " (" + f_d1(p.dist) + "× ATR " + tfBName + ")"
+    b += "\nSesgo 4H " + f_arrow(biasC) + " 1H " + f_arrow(biasA) + " 15m " + f_arrow(biasB) + " · flujo " + f_yn(p.dir == 1 ? flowPct >= 55 : flowPct <= 45) +
          " · confluencia " + f_yn(p.merged > 0 or p.tier >= 3) + " · killzone " + f_yn(inKZ) + " · ADR " + f_yn(p.adrR >= 0) + " · DXY " + f_yn(p.dxyA >= 0.2)
-    b += "\nFlujo de órdenes: " + str.tostring(flowPct, "#") + "% compra" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid) + (close >= vwMid ? " (precio sobre)" : " (precio bajo)"))
+    b += "\nFlujo de órdenes: " + f_i(flowPct) + "% compra" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid) + (close >= vwMid ? " (precio sobre)" : " (precio bajo)"))
     b += drvOk ? "\nMacro: " + (dxOk ? "DXY " : "") + (macOk ? "+ macro " : "") + str.tostring(100.0 * drvScore * p.dir, "+#;-#") + " a favor" +
-         (mVxOk ? " · VIX " + str.tostring(mVxv, "#.0") : "") + (mY2Ok ? " · 2Y " + str.tostring(mY2Day, "+#.0;-#.0") + " pb" : "") + (macShock ? " · ⚡ golpe de tipos" : "") : ""
+         (mVxOk ? " · VIX " + f_d1(mVxv) : "") + (mY2Ok ? " · 2Y " + str.tostring(mY2Day, "+#.0;-#.0") + " pb" : "") + (macShock ? " · ⚡ golpe de tipos" : "") : ""
     if oppI >= 0
         Cand o = cs.get(oppI)
-        b += "\nLado opuesto: " + o.name + " " + o.tf + " @ " + f_px(f_edge(o)) + " · " + str.tostring(o.cpot, "#") + "%" + (conflict ? "  ⚠ CONFLICTO" : "")
+        b += "\nLado opuesto: " + o.name + " " + o.tf + " @ " + f_px(f_edge(o)) + " · " + f_i(o.cpot) + "%" + (conflict ? "  ⚠ CONFLICTO" : "")
     if nC > 0
         for k = 0 to nC - 1
             int ri = rankIdx.get(k)
             Cand q = cs.get(ri)
             if ri != primI and q.dir == p.dir and q.conv > 0 and math.abs(f_edge(q) - close) > dPts
-                b += "\nSiguiente: " + q.name + " " + q.tf + " @ " + f_px(f_edge(q)) + " · " + str.tostring(q.cpot, "#") + "%"
+                b += "\nSiguiente: " + q.name + " " + q.tf + " @ " + f_px(f_edge(q)) + " · " + f_i(q.cpot) + "%"
                 break
     if iBtOn or iDlOn
+        [w0, wn] = f_walls(edge, p.dir)
         b += "\n🐋 Big trades (30 velas): " + str.tostring(btNB) + " compra / " + str.tostring(btNS) + " venta · presión " + str.tostring(100.0 * btPress * p.dir, "+#;-#") + " a favor" +
-             (iDlOn ? " · muros DOM en el camino: " + str.tostring(f_wallN(edge, p.dir)) : "")
+             (iDlOn ? " · muros DOM en el camino: " + str.tostring(wn) : "")
     if zrSide != 0
-        b += "\nZona: " + zrName + " toque " + str.tostring(zrTouch) + " · vol " + str.tostring(zrDom, "#") + "% compra · rebote " + str.tostring(zrP, "#") + "%" +
+        b += "\nZona: " + zrName + " toque " + str.tostring(zrTouch) + " · vol " + f_i(zrDom) + "% compra · rebote " + f_i(zrP) + "%" +
              (zrBtB + zrBtS > 0 ? " · 🐋 " + str.tostring(zrBtB) + "/" + str.tostring(zrBtS) : "")
     if iUseCal and not na(evMins) and evMins <= 180 and evMins >= -iNewsPost
-        b += "\n📰 " + evName + (evMins >= 0 ? " en " + str.tostring(evMins, "#") + " min" : " hace " + str.tostring(-evMins, "#") + " min")
+        b += "\n📰 " + evName + (evMins >= 0 ? " en " + f_i(evMins) + " min" : " hace " + f_i(-evMins) + " min")
     b += "\nEducativo, no es asesoría."
     b
 
 f_dolLv(Cand p) =>
     float  dPts = math.abs(f_edge(p) - close)
-    string l = f_lv("dol", f_edge(p), na, "DOL " + f_grade(p.conv) + " " + p.name + (p.merged > 0 ? " ⊕" + str.tostring(p.merged) : "") + " " + p.tf + " " + str.tostring(p.cpot, "#.0") + "%")
+    string l = f_lv("dol", f_edge(p), na, "DOL " + f_grade(p.conv) + " " + p.name + (p.merged > 0 ? " ⊕" + str.tostring(p.merged) : "") + " " + p.tf + " " + f_d1(p.cpot) + "%")
     l += p.zone ? f_lv("zone", p.top, p.btm, p.name + " " + p.tf) : ""
     if oppI >= 0
         Cand o = cs.get(oppI)
-        l += f_lv("opp", f_edge(o), na, o.name + " " + o.tf + " " + str.tostring(o.cpot, "#") + "%")
+        l += f_lv("opp", f_edge(o), na, o.name + " " + o.tf + " " + f_i(o.cpot) + "%")
     if nC > 0
         for k = 0 to nC - 1
             int ri = rankIdx.get(k)
             Cand q = cs.get(ri)
             if ri != primI and q.dir == p.dir and q.conv > 0 and math.abs(f_edge(q) - close) > dPts
-                l += f_lv("nxt", f_edge(q), na, q.name + " " + q.tf + " " + str.tostring(q.cpot, "#") + "%")
+                l += f_lv("nxt", f_edge(q), na, q.name + " " + q.tf + " " + f_i(q.cpot) + "%")
                 break
     l += zrSide != 0 ? f_lv("zr", zrT, zrB, zrName) : ""
     l += f_lv("vwap", vwMid, na, "VWAP")
@@ -3090,7 +2978,7 @@ f_dolLv(Cand p) =>
         for j = 0 to dlP.size() - 1
             float lv = dlP.get(j)
             if (p.dir == 1 and lv > close and lv < f_edge(p)) or (p.dir == -1 and lv < close and lv > f_edge(p))
-                l += f_lv("opp", lv, na, "DOM " + str.tostring(dlS.get(j), "#.0") + "x")
+                l += f_lv("opp", lv, na, "DOM " + f_d1(dlS.get(j)) + "x")
     l
 
 if iAlDol and evNew and primI >= 0
@@ -3100,9 +2988,9 @@ if iAlDol and evNew and primI >= 0
 if iAlSig and (evBuy or evSell)
     float rrA = math.abs(sigEntry - sigSL) > 0 ? math.abs(sigTP - sigEntry) / math.abs(sigEntry - sigSL) : 0.0
     alert(f_out((evSell ? "🔻 VENTA " : "🟢 COMPRA ") + syminfo.ticker + " · " + instName,
-         "Entrada " + f_px(sigEntry) + " · SL " + f_px(sigSL) + " · TP (DOL) " + f_px(sigTP) + " · RR " + str.tostring(rrA, "#.0") +
+         "Entrada " + f_px(sigEntry) + " · SL " + f_px(sigSL) + " · TP (DOL) " + f_px(sigTP) + " · RR " + f_d1(rrA) +
          "\nSeguridad ★" + str.tostring(tStars) + "/5" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid)) +
-         (primI >= 0 ? "\nDOL: " + cs.get(primI).name + " " + cs.get(primI).tf + " · PoT AI " + str.tostring(cs.get(primI).cpot, "#") + "%" : "") +
+         (primI >= 0 ? "\nDOL: " + cs.get(primI).name + " " + cs.get(primI).tf + " · PoT AI " + f_i(cs.get(primI).cpot) + "%" : "") +
          "\nRiesgo máx. 1 %. Educativo, no es asesoría.",
          f_lv("en", sigEntry, na, "Entrada") + f_lv("sl", sigSL, na, "SL") + f_lv("tp", sigTP, na, "TP · DOL") + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 // ── MT5 bot: machine-readable JSON (entry · TP follows the DOL · close)
@@ -3130,12 +3018,12 @@ if iBotOn
         alert(f_bot("test", 0, close, na, na, ""), alert.freq_once_per_bar_close)
         botTested := true
 if iAlShock and mShockStart
-    alert(f_out("⚡ GOLPE DE TIPOS · " + syminfo.ticker, "2Y " + (mDy5 > 0 ? "+" : "") + str.tostring(mDy5, "#.0") + " pb en ~5 min → " + assetLow + " " +
+    alert(f_out("⚡ GOLPE DE TIPOS · " + syminfo.ticker, "2Y " + (mDy5 > 0 ? "+" : "") + f_d1(mDy5) + " pb en ~5 min → " + assetLow + " " +
          (mShockDir == 1 ? "▲" : "▼") + "\nNo perseguir: esperar la barrida.", f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 if iAlZone and evZrTouch and not na(zrP) and math.max(zrP, 100.0 - zrP) >= iAlZMin
     alert(f_out("🧲 ZONA TOCADA · " + syminfo.ticker, zrName + " · toque " + str.tostring(zrTouch) + " · zona " + f_px(zrB) + " – " + f_px(zrT) +
-         "\n" + (zrP >= 50.0 ? (zrSide == 1 ? "Rebote ▲ " : "Rebote ▼ ") + str.tostring(zrP, "#") : "Ruptura " + (zrSide == 1 ? "▼ " : "▲ ") + str.tostring(100.0 - zrP, "#")) +
-         "% · volumen " + str.tostring(zrDom, "#") + "% compra / " + str.tostring(100.0 - zrDom, "#") + "% venta" +
+         "\n" + (zrP >= 50.0 ? (zrSide == 1 ? "Rebote ▲ " : "Rebote ▼ ") + f_i(zrP) : "Ruptura " + (zrSide == 1 ? "▼ " : "▲ ") + f_i(100.0 - zrP)) +
+         "% · volumen " + f_i(zrDom) + "% compra / " + f_i(100.0 - zrDom) + "% venta" +
          (zrBtB + zrBtS > 0 ? "\n🐋 Big trades en la zona: " + str.tostring(zrBtB) + " compra / " + str.tostring(zrBtS) + " venta" : "") +
          "\nPrecio " + f_px(close), f_lv("zr", zrT, zrB, zrName + " toque " + str.tostring(zrTouch)) + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 if iAlHit and evSwept
