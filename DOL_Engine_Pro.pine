@@ -203,9 +203,9 @@ iBtSrc  = input.string("1 min", "   Resolución", options = ["1 min", "Velas del
      tooltip = "1 min (por defecto): siempre lee velas de 1 minuto, en vivo. En el gráfico de 1m son las mismas velas; en 5m, 15m o 1H usa las velas de 1m de adentro (cualquier plan). Los segundos (30S…1S) son más finos pero exigen plan Plus o superior: con un plan menor el indicador se detiene con error.")
 iBtSym  = input.symbol("", "   Volumen de (vacío = el del gráfico)", group = grpBt,
      tooltip = "OANDA y otros CFD solo tienen volumen de ticks. Para volumen real usa el futuro: COMEX:GC1! (oro), CME_MINI:NQ1! (Nasdaq), BINANCE:BTCUSDT (Bitcoin). Los precios se trasladan a tu gráfico restando la diferencia futuro–contado. Los futuros CME necesitan su paquete de datos (si no, llegan con retraso).")
-iBtTop  = input.float(5.0, "   Top % de operaciones más grandes", minval = 0.5, maxval = 15.0, step = 0.5, group = grpBt,
-     tooltip = "Grande = está en este top % de las últimas 300 operaciones, por volumen absoluto (sesiones movidas) o comparada con la actividad del momento (horas tranquilas). 5 = ~3 a 8 burbujas por hora en 1 minuto, también en las velas recientes. Más bajo = solo las enormes; más alto = más marcas.")
-iBtLen  = input.int(300, "   Memoria adaptativa (operaciones)", minval = 50, maxval = 3000, group = grpBt)
+iBtTop  = input.float(8.0, "   Top % de operaciones más grandes", minval = 1.0, maxval = 25.0, step = 1.0, group = grpBt,
+     tooltip = "Grande = está en este top % de las últimas velas de la memoria (40 por defecto) y es al menos 1,25 veces su mediana. 8 = ~4 a 6 burbujas por hora en 1 minuto. En vivo se compara solo contra velas en vivo (tras 10 minutos). Más bajo = solo las enormes; más alto = más marcas.")
+iBtLen  = input.int(40, "   Memoria adaptativa (velas)", minval = 10, maxval = 300, group = grpBt)
 iBtShow = input.bool(true, "   Mostrar burbujas", group = grpBt)
 iBtCB   = input.color(color.new(#19D3A2, 35), "   Color burbuja compra", group = grpBt)
 iBtCS   = input.color(color.new(#FF4F7B, 35), "   Color burbuja venta", group = grpBt)
@@ -1083,12 +1083,13 @@ if timeframe.change("D")
     dayOpen := open
 
 // ── Big Trades (adaptive). Each 1-minute candle (or intrabar) is one "trade": side from its own move.
-// A trade is big when its size relative to the local activity (median of the last 20 trades) is in the top iBtTop % of the
-// last iBtLen relative sizes, or its raw volume is in the top iBtTop % and it is still ≥ 1.3× the local median.
-// The relative test is what works live: realtime CFD volume is built from the ticks TradingView receives and can have another
-// scale than the provider's history, so a raw threshold from history never (or always) fired on live candles.
-// Thresholds come from the windows BEFORE this bar; the forming candle is tested on every tick (its bubble appears as soon as
-// its volume crosses the threshold) and the windows only learn from closed candles.
+// A trade is big when its volume is in the top iBtTop % of the last iBtLen closed trades and ≥ 1.25× their median: a local
+// window (≈ the last 40 minutes), so the threshold follows the activity of the moment.
+// Live: once 10 candles have closed in real time, the window holds ONLY live candles. Realtime CFD volume is built from the
+// ticks TradingView receives and can have another scale (or be flatter) than the provider's history, which is why a
+// threshold learned on history made bubbles appear only on past candles.
+// The forming candle is tested on every tick (its bubble appears as soon as it crosses the threshold); the windows only
+// learn from closed candles.
 string btTf    = iBtSrc == "1 min" ? "1" : iBtSrc == "Velas del gráfico" ? timeframe.period : iBtSrc
 bool   btIntra = iBtSrc != "Velas del gráfico" and timeframe.in_seconds() > timeframe.in_seconds(btTf)
 string btSymR  = iBtSym == "" ? syminfo.tickerid : iBtSym
@@ -1099,11 +1100,11 @@ var array<float> btBV = array.new<float>()
 var array<int>   btBD = array.new<int>()
 var array<float> btBR = array.new<float>()                    // size vs the threshold (bubble size)
 var array<float> btBQ = array.new<float>()                    // raw volume of each big trade (text in the bubble)
-var array<float> btWin = array.new<float>()                   // last iBtLen trade volumes (raw)
-var array<float> btLoc = array.new<float>()                   // last 20 trade volumes (local activity)
-var array<float> btRat = array.new<float>()                   // last iBtLen relative sizes (volume / local median)
+var array<float> btLoc  = array.new<float>()                  // last iBtLen closed trade volumes
+var array<float> btLive = array.new<float>()                  // the same, only candles closed in real time
 var float btM     = na                                        // local median trade volume
 var float btPrevC = na
+var int   btLastT = na                                        // time of the last big trade
 btBP.clear()
 btBV.clear()
 btBD.clear()
@@ -1114,6 +1115,7 @@ float btSellV = 0.0
 float ivDelta = 0.0
 float ivVol   = 0.0
 float btThr   = na
+float btNowR  = 0.0                                           // size of the current candle vs the local median
 if iBtOn or iDlOn
     array<float> eO = array.new<float>()
     array<float> eC = array.new<float>()
@@ -1128,12 +1130,11 @@ if iBtOn or iDlOn
         eC.push(nz(btSC, close))
         eV.push(nz(btSV, nz(volume)))
     int   ne   = na(eV) ? 0 : eV.size()
-    float med  = btLoc.size() >= 10 ? btLoc.median() : na
-    bool  warm = btRat.size() >= 50 and btWin.size() >= 50 and not na(med) and med > 0
-    float thrR = warm ? btRat.percentile_nearest_rank(100.0 - iBtTop) : na
-    float thrA = warm ? btWin.percentile_nearest_rank(100.0 - iBtTop) : na
-    float medA = warm ? btWin.median() : na
-    btThr := warm ? math.min(thrA, thrR * med) : na
+    array<float> wv = barstate.isrealtime and btLive.size() >= 10 ? btLive : btLoc
+    float med  = wv.size() >= 10 ? wv.median() : na
+    bool  warm = not na(med) and med > 0
+    float thr  = warm ? wv.percentile_nearest_rank(100.0 - iBtTop) : na
+    btThr := thr
     btM   := warm ? med : btM
     float pc = btPrevC
     if ne > 0
@@ -1145,13 +1146,12 @@ if iBtOn or iDlOn
                 int sd = c > o ? 1 : c < o ? -1 : na(pc) ? 0 : c > pc ? 1 : c < pc ? -1 : 0
                 ivDelta += sd * v
                 ivVol   += v
-                float r    = warm ? v / med : na
-                bool  bigR = warm and r >= thrR and r >= 1.3
-                bool  bigA = warm and v >= thrA and v >= 1.3 * medA and r >= 1.3
-                if (bigR or bigA) and sd != 0
+                float r = warm ? v / med : 0.0
+                btNowR := math.max(btNowR, r)
+                if warm and v >= thr and r >= 1.25 and sd != 0
                     btBP.push(btIntra ? c - btBas : hlc3)
                     btBV.push(r)
-                    btBR.push(math.max(r / math.max(thrR, 1e-9), v / math.max(thrA, 1e-9)))
+                    btBR.push(v / math.max(thr, 1e-9))
                     btBQ.push(v)
                     btBD.push(sd)
                     btBuyV  += sd == 1 ? r : 0.0
@@ -1160,19 +1160,17 @@ if iBtOn or iDlOn
     // the windows learn only from closed candles, after the test (a trade never sets its own threshold)
     if ne > 0 and barstate.isconfirmed
         btPrevC := pc
+        btLastT := btBP.size() > 0 ? time : btLastT
         for i = 0 to ne - 1
             float v = nz(eV.get(i))
             if v > 0
-                if not na(med) and med > 0
-                    btRat.push(v / med)
                 btLoc.push(v)
-                btWin.push(v)
-        while btLoc.size() > 20
+                if barstate.isrealtime
+                    btLive.push(v)
+        while btLoc.size() > iBtLen
             btLoc.shift()
-        while btWin.size() > iBtLen
-            btWin.shift()
-        while btRat.size() > iBtLen
-            btRat.shift()
+        while btLive.size() > iBtLen
+            btLive.shift()
 // big-trade pressure: net aggressive size, decays ~8 % per bar (−1 sellers … +1 buyers)
 var float btNet = 0.0
 if barstate.isconfirmed
@@ -2663,7 +2661,7 @@ if iBtTxt and barstate.isconfirmed and bbM >= 1.8 and not na(bbP) and bar_index 
 var array<line>  dLines  = array.new<line>()
 var array<label> dLabels = array.new<label>()
 var array<box>   dBoxes  = array.new<box>()
-var table hud = table.new(f_pos(iHudPos), 2, 21, bgcolor = cBg, border_color = #2A251B, border_width = 1, frame_color = #3A3122, frame_width = 1)
+var table hud = table.new(f_pos(iHudPos), 2, 22, bgcolor = cBg, border_color = #2A251B, border_width = 1, frame_color = #3A3122, frame_width = 1)
 
 f_hud(int r, string l, string v, color lc, color vc, color bg) =>
     table.cell(hud, 0, r, l, text_color = lc, text_halign = text.align_left, text_size = hudSize, bgcolor = bg, text_font_family = font.family_monospace)
@@ -2752,7 +2750,7 @@ if drawNow
 
     // ── HUD
     if iShowHud
-        table.clear(hud, 0, 0, 1, 20)
+        table.clear(hud, 0, 0, 1, 21)
         f_hud(0, "DOL ENGINE PRO", instName + " · " + f_tfName(timeframe.period), cAcc, cMute, cBg)
         int   si   = primI >= 0 ? primI : bestI
         bool  live = primI >= 0
@@ -2843,6 +2841,11 @@ if drawNow
             float myP   = tpHit or slHit ? 0.0 : f_p2b(math.abs(iMyTP - close), math.abs(close - iMySL), md)
             string mv   = tpHit ? "TP reached" : slHit ? "SL reached" : "TP first " + f_i(myP) + "% · RR " + f_d1(myRR)
             f_hud(20, "My trade " + (md == 1 ? "▲" : "▼"), mv, cTxt, tpHit or myP >= 50 ? cAcc : cBear, cRow)
+        // big-trade engine status: last closed candle vs the live threshold (both × the local median) and the last bubble
+        if iBtOn
+            f_hud(21, "🐋 Big trades" + (barstate.isrealtime ? (btLive.size() < 10 ? " · calibrando " + str.tostring(btLive.size()) + "/10" : " · en vivo") : ""),
+                 "vela " + f_d1(btNowR) + "× / umbral " + (nz(btM) > 0 ? f_d1(nz(btThr) / btM) : "—") + "×" + (na(btLastT) ? "" : " · hace " + f_i((timenow - btLastT) / 60000) + " min"),
+                 cMute, btNowR > 0 and nz(btM) > 0 and btNowR * btM >= nz(btThr, 1e12) ? cAcc : cTxt, cBg)
 
 // ── 🔥 hot zones, drawn after everything else so they are never the first to be garbage-collected
 var array<box>   dlBoxes = array.new<box>()
