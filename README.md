@@ -156,9 +156,12 @@ desde cero para TradingView. No se copió código de ATAS: solo la idea.
 
 **Big Trades adaptativos** (burbujas translúcidas: verde = compra agresiva, rosa = venta; colores configurables)
 - Cada intrabar, o cada vela si no usas intrabar, cuenta como una "operación". Se marca como grande cuando está en el
-  **6 % de operaciones más grandes** de las últimas 300 (*Top %*), y al menos 1,3 veces la mediana. Es un percentil, así que
-  se adapta solo a cada mercado y sesión, y funciona igual con volumen real o con el volumen de ticks de los CFD
-  (OANDA, Capital.com). Con 6 % salen unas 4 burbujas por hora en 1 minuto.
+  **5 % de operaciones más grandes** de las últimas 300 (*Top %*) por una de dos vías:
+  - **volumen absoluto**, que capta las sesiones movidas;
+  - **tamaño relativo a la actividad del momento** (mediana de las últimas 30), que capta las horas tranquilas. Antes, después
+    de una sesión movida, el umbral quedaba tan alto que las velas recientes no tenían burbujas.
+- Es un percentil, así que funciona igual con volumen real o con el volumen de ticks de los CFD (OANDA, Capital.com).
+  En una prueba con 5 días de Nasdaq 1 minuto salieron de 3 a 8 burbujas por hora, también en las últimas horas.
 - Como en ATAS, la burbuja **crece con la operación**: cinco tamaños según cuánto supera el umbral (1,3×, 1,8×, 2,6× y 4×).
   Las burbujas medianas o mayores llevan **el volumen escrito** (`1.2K`), en las 40 más recientes.
 - Por vela se dibuja la mayor compra y la mayor venta, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
