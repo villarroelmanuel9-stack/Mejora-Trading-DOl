@@ -114,13 +114,22 @@ Por defecto, el DOL aparece solo con **PoT AI ≥ 60%**, **≥ 5 de 8 confirmaci
 
 | Modo | Regla | Para qué |
 |---|---|---|
-| **Sí o sí** (por defecto) | DOL a 0,5–0,75 × ATR de 15m, con 15m, 1H y 4H a favor, sin conflicto; plazo 4 h | Que el DOL que aparece se toque: **86 %** medido (ver abajo) |
+| **Sí o sí** (por defecto) | 15m, 1H y 4H a favor, sin conflicto, plazo **8 h** (una sesión). Distancia: 0,5–1 × ATR de 15m; **oro: 10–20 USD** | Que el DOL que aparece se toque: ~89 % a 0,5–1 ATR; **oro a 10–20 USD, 83 %** (ver abajo) |
 | Strict | Score ≥ 80 · PoT AI ≥ 60 % · 5/9 | Pocos DOL, también lejanos |
 | Balanced | 70 · 50 % · 4/9 | Equilibrio (era el modo por defecto) |
 | More DOLs | 60 · 40 % · 3/9 | Más objetivos, menos acierto |
 | Custom | tus valores | |
 
-- **La fila `DOL tocados ≤240b` del HUD** mide en tu gráfico qué % de los DOL que aparecieron se tocó dentro del plazo
+**Distancia mínima en dinero (*DOL mínimo: ganancia con 0,01 lote*, por defecto 10 USD).** Ningún DOL nuevo aparece
+más cerca que esa ganancia, en todos los modos:
+- **Oro (XAUUSD en MT5):** 1 lote = 100 onzas, así que **0,01 lote = 1 onza y cada 1,00 de precio = 1 USD**. 10 USD =
+  **10,00 de precio = 1.000 puntos de MT5** (con 2 decimales, ej. 4200,55; con 3 decimales son 10.000 puntos).
+  En el modo Sí o sí el máximo pasa a ser el doble del mínimo: **DOL de oro entre 10 y 20 USD**.
+- **Nasdaq y Bitcoin:** el valor depende del contrato de cada bróker, así que en *Auto* no se aplica. Para usarlo, pon en
+  *USD por 1,00 de precio con 0,01 lote* el *Tamaño del contrato* × 0,01 (MT5 → clic derecho en el símbolo → Especificación).
+- El HUD (*Distance*) y el aviso de Telegram muestran cuánto se gana con 0,01 lote hasta el DOL.
+
+- **La fila `DOL tocados ≤480b` del HUD** mide en tu gráfico qué % de los DOL que aparecieron se tocó dentro del plazo
   (cada DOL cuenta una vez). Reemplaza a la antigua fila "DOL hit", que medía por Score y no los DOL mostrados.
 - **El HUD dice por qué no hay DOL.** Por ejemplo, `◇ WAITING · EQL 15m · TF bias ✖` (las 3 temporalidades no
   coinciden), `far 1.4×ATR` (más lejos que el máximo del modo Sí o sí), `score 66<70`, `PoT 44<50%`, `beyond ADR`, `too close` o `news`.
@@ -131,16 +140,21 @@ Por defecto, el DOL aparece solo con **PoT AI ≥ 60%**, **≥ 5 de 8 confirmaci
 No encontré estadísticas confiables publicadas (lo que circula son cifras de vendedores de indicadores), así que se midió
 con datos reales: **4 semanas de velas de 1 minuto** (9 nov – 7 dic 2026) de oro (GC), Nasdaq (NQ) y Bitcoin, ~206.000
 casos nivel × momento. Liquidez: PDH/PDL, máximos y mínimos de Asia, Londres y NY, swings sin barrer de 15m y 1H.
-Se mide si el DOL **se toca dentro de las 4 horas desde que aparece** (cada DOL una vez).
+Se mide si el DOL **se toca dentro de las 4 u 8 horas desde que aparece** (cada DOL una vez), con 15m + 1H + 4H a favor:
 
-| Cuando aparece el DOL… | Tocados | DOL por día y símbolo |
+| Distancia cuando aparece | Tocados en 4 h | **Tocados en 8 h** |
 |---|---|---|
-| a 0,5–0,75 ATR, **15m + 1H + 4H a favor** | **86 %** (oro 88 · Nasdaq 86 · BTC 85; 1.ª mitad 89, 2.ª 83) | ~3 |
-| a 0,5–1,0 ATR, los 3 a favor | 79 % | ~4 |
-| a 0,5–1,25 ATR, los 3 a favor | 72 % | ~4,4 |
-| a 0,5–1,5 ATR, los 3 a favor | 65 % | ~5 |
-| a 0,5–0,75 ATR, sin filtro de sesgo | 77 % | ~13 |
-| lo que mostraba antes el indicador (PoT ≥ 50 %, 2 h) | ~53 % | ~21 |
+| 0,5–0,75 ATR de 15m | 86 % (oro 88 · Nasdaq 86 · BTC 85) | **93 %** |
+| 0,75–1 ATR | 77 % | **87 %** |
+| 1–1,5 ATR | 60 % | 76 % |
+| 1–2 ATR | 56 % | 72 % |
+| 2–3 ATR | 36 % | 63 % |
+| **Oro 10–20 USD** (≈ 1–2 ATR) | 64 % (inestable: 71 / 45 por mitad) | **83 %** (estable: 83 / 82) |
+| Oro 20–30 USD | 43 % | 57 % |
+| Referencia: lo que mostraba antes el indicador (PoT ≥ 50 %, 2 h) | ~53 % | |
+
+En el oro, el ATR de 15m fue ~9 USD (entre 6 y 16), así que 10 USD ≈ 1,1 ATR. Por eso el modo Sí o sí da **8 horas**:
+con 4 horas, los DOL de 10 USD o más se tocan mucho menos.
 
 Qué se aprendió:
 - **La distancia manda.** El 80 % de los niveles a menos de 0,5 ATR se toca en 2 h; a 1–1,5 ATR, el 42 %.
@@ -149,9 +163,9 @@ Qué se aprendió:
 - **No ayudaron:** máximos/mínimos iguales (EQH/EQL: 41,5 % contra 41,4 % de un nivel simple), estar en killzone,
   ni una barrida previa del lado contrario. El impulso hacia el nivel ayuda algo (74 % con un impulso fuerte), pero no basta
   para DOL lejanos.
-- **No existe el 100 %.** Con DOL que no estén encima del precio, el techo medido fue ~86 %. Si quieres DOL más lejanos,
-  sube *Sí o sí: distancia máx.* sabiendo cuánto baja el acierto (tabla de arriba). Son 4 semanas de un período concreto:
-  revisa la fila `DOL tocados` en tu gráfico.
+- **No existe el 100 %.** Cuanto más lejos el DOL, más ganancia pero menos acierto (tabla de arriba). Con la
+  configuración por defecto se espera ~83–89 % en 8 horas. Son 4 semanas de un período concreto: revisa la fila
+  `DOL tocados` en tu gráfico.
 
 ### 🧲 Reacción en zonas: toques + volumen → probabilidad de DOL
 
@@ -411,13 +425,20 @@ indicador, grupo **🔔 Alertas**, eliges qué manda ese aviso:
 
 | Ajuste | Qué trae el aviso |
 |---|---|
-| Avisar: DOL nuevo (con PoT) · *solo si PoT AI ≥ %* | Ficha completa del DOL (ver abajo) |
+| Avisar: DOL nuevo (con PoT) · *solo si PoT AI ≥ %* | Ficha completa del DOL (ver abajo), con la ganancia hasta el DOL con 0,01 lote |
 | Avisar: señales COMPRA / VENTA | Entrada, SL, TP (el DOL), RR, seguridad ★, VWAP y el DOL con su PoT |
 | Avisar: golpe de tipos | Movimiento del 2Y y hacia dónde empuja al activo |
-| Avisar: zona tocada | Zona, nº de toque, % de rebote o ruptura y volumen compra/venta |
+| Avisar: zona tocada (**apagado** por defecto) | Zona, nº de toque, % de rebote o ruptura y volumen compra/venta |
 | Avisar: DOL alcanzado | Qué liquidez se tomó, el nivel y el precio |
 
 Todos los avisos terminan con la **hora de Chile** y la temporalidad del gráfico.
+
+**Para que no suene todo el rato:**
+- **El mismo DOL se avisa una sola vez por día.** Si el indicador cambia de objetivo y vuelve al anterior, no repite el aviso.
+- **Tiempo mínimo entre avisos de DOL nuevo:** 30 minutos por defecto (*… mínimo entre avisos de DOL*).
+- **Los avisos de zona tocada vienen apagados:** las zonas se tocan muchas veces al día.
+- **Los DOL ahora están más lejos** (en el oro, al menos 10 USD con 0,01 lote) y el modo Sí o sí deja pasar pocos al día,
+  así que hay muchos menos avisos.
 
 Para recibir solo los DOL, deja activado únicamente el primero. La alerta guarda los ajustes del momento en
 que la creas: si los cambias, vuelve a crearla. También están las alertas fijas (`alertcondition`):

@@ -71,9 +71,13 @@ iFvgMin = input.float(0.25, "Min FVG Size (× engine ATR)", minval = 0.0, step =
 
 grpQ = "🎯 Quality Gates"
 iDolMode   = input.string("Sí o sí", "DOL Frequency", options = ["Sí o sí", "Strict", "Balanced", "More DOLs", "Custom"], group = grpQ,
-     tooltip = "Sí o sí (por defecto): solo DOL cercanos (0,5 a 0,75 × ATR de 15m) con 15m, 1H y 4H a favor y sin conflicto, con plazo de 4 horas. En 4 semanas de oro, Nasdaq y Bitcoin en 1 minuto, al aparecer se tocaron el 86 % (≈3 por día y símbolo). Strict: Score ≥ 80 · PoT ≥ 60 % · 5/9. Balanced: 70 · 50 % · 4/9. More DOLs: 60 · 40 % · 3/9. Custom: los valores de abajo. Más DOL y más lejanos = menos acierto. La fila 'DOL tocados' del panel mide el acierto en tu gráfico.")
-iSureMax   = input.float(0.75, "   Sí o sí: distancia máx. (× ATR 15m)", minval = 0.5, maxval = 3.0, step = 0.25, group = grpQ,
-     tooltip = "Hasta qué distancia se aceptan DOL en el modo 'Sí o sí'. Medido en 4 semanas (al aparecer, tocados en 4 h, con los 3 sesgos a favor): 0,75 → 86 % · 1,0 → 79 % · 1,25 → 72 % · 1,5 → 65 %.")
+     tooltip = "Sí o sí (por defecto): DOL con 15m, 1H y 4H a favor y sin conflicto, a la distancia de abajo, con plazo de 8 horas (una sesión). Medido en 4 semanas de oro, Nasdaq y Bitcoin en 1 minuto, al aparecer: a 0,5-1 ATR de 15m se tocaron ~89 %; oro a 10-20 USD, 83 %. Strict: Score ≥ 80 · PoT ≥ 60 % · 5/9. Balanced: 70 · 50 % · 4/9. More DOLs: 60 · 40 % · 3/9. Custom: los valores de abajo. Más lejos = menos acierto. La fila 'DOL tocados' del panel mide el acierto en tu gráfico.")
+iSureMax   = input.float(1.0, "   Sí o sí: distancia máx. (× ATR 15m)", minval = 0.5, maxval = 3.0, step = 0.25, group = grpQ,
+     tooltip = "Hasta qué distancia se aceptan DOL en el modo 'Sí o sí' (si el mínimo en USD de abajo es mayor, el máximo pasa a ser el doble de ese mínimo). Medido en 4 semanas (al aparecer, tocados en 8 h, 3 sesgos a favor): 0,75 → 93 % · 1,0 → 87 % · 1,5 → 76 % · 2,0 → 69 % · 3,0 → 63 %.")
+iMinUsd    = input.float(10.0, "DOL mínimo: ganancia con 0,01 lote (USD)", minval = 0.0, step = 1.0, group = grpQ,
+     tooltip = "Un DOL nuevo debe estar al menos a esta ganancia con 0,01 lote. Oro (XAUUSD en MT5, 1 lote = 100 onzas): 0,01 lote = 1 onza, cada 1,00 de precio = 1 USD → 10 USD = 10,00 de precio = 1.000 puntos de MT5 (con 2 decimales; con 3 decimales son 10.000). 0 = sin mínimo en USD.")
+iUsdPx     = input.float(0.0, "   USD por 1,00 de precio con 0,01 lote (0 = auto)", minval = 0.0, step = 0.01, group = grpQ,
+     tooltip = "Auto: oro 1,0. Nasdaq y Bitcoin dependen del contrato de tu bróker y en Auto no se aplica el mínimo: en MT5, clic derecho en el símbolo → Especificación → 'Tamaño del contrato' × 0,01 (ej. contrato 1 → 0,01).")
 iMinConv   = input.int(80, "Custom: Min Score to Show DOL (0-100)", minval = 0, maxval = 100, group = grpQ,
      tooltip = "Score = how many conditions line up (depth, HTF bias, order flow, proximity, clear path). It is NOT a probability of winning.")
 iMinPoT    = input.float(60.0, "Custom: Min Probability (PoT AI) to Show DOL (%)", minval = 0.0, maxval = 95.0, step = 1.0, group = grpQ,
@@ -95,9 +99,9 @@ iUseADR    = input.bool(true, "ADR Reachability Filter", group = grpQ,
 iMaxATR    = input.float(12.0, "Max Distance (× Engine B ATR)", minval = 1.0, step = 0.5, group = grpQ)
 iHorizon   = input.int(120, "PoT Horizon (chart bars)", minval = 10, maxval = 2000, group = grpQ)
 iMergeTol  = input.float(0.25, "Cross-TF Merge Tolerance (× Engine B ATR)", minval = 0.0, step = 0.05, group = grpQ)
-// "Sí o sí": near DOLs with every timeframe in favour, judged over 4 hours (study: 86 % touched when they appear)
+// "Sí o sí": DOLs with every timeframe in favour, judged over 8 hours (study: ~89 % at 0.5-1 ATR, gold 10-20 USD 83 %)
 sure = iDolMode == "Sí o sí"
-hzn  = sure ? math.max(iHorizon, 240) : iHorizon
+hzn  = sure ? math.max(iHorizon, 480) : iHorizon
 
 grpS = "🕒 Sessions"
 iTz   = input.string("America/New_York", "Timezone", group = grpS)
@@ -241,10 +245,13 @@ iTgBars   = input.int(60, "   Velas en la foto", minval = 20, maxval = 120, grou
 iAlDol    = input.bool(true, "Avisar: DOL nuevo (con PoT)", group = grpAl)
 iAlMinPot = input.float(0.0, "   … solo si PoT AI ≥ %", minval = 0.0, maxval = 95.0, step = 5.0, group = grpAl,
      tooltip = "0 = todo DOL nuevo que pase los filtros de calidad. Ej.: 60 = solo DOL con PoT AI de 60 % o más.")
+iAlCool   = input.int(30, "   … mínimo entre avisos de DOL (minutos)", minval = 0, maxval = 480, group = grpAl,
+     tooltip = "Evita que suene seguido: después de un aviso de DOL nuevo, el siguiente espera al menos estos minutos. Además, el mismo DOL nunca se avisa dos veces en el día.")
 iAlSig    = input.bool(true, "Avisar: señales COMPRA / VENTA", group = grpAl)
 iAlHit    = input.bool(true, "Avisar: DOL alcanzado", group = grpAl)
 iAlShock  = input.bool(true, "Avisar: golpe de tipos (bono 2 años)", group = grpAl)
-iAlZone   = input.bool(true, "Avisar: toque de zona (FVG / OB) con su probabilidad", group = grpAl)
+iAlZone   = input.bool(false, "Avisar: toque de zona (FVG / OB) con su probabilidad", group = grpAl,
+     tooltip = "Apagado por defecto: las zonas se tocan muchas veces al día y llenaban Telegram de avisos.")
 iAlZMin   = input.float(60.0, "   … solo si rebote o ruptura ≥ %", minval = 50.0, maxval = 95.0, step = 5.0, group = grpAl)
 
 grpBot = "🤖 Bot MetaTrader 5 (webhook)"
@@ -303,6 +310,9 @@ smtSym  = iSmtSym != "" ? iSmtSym : asset == 1 ? (isFut ? "CME_MINI:ES1!" : "OAN
           asset == 2 ? (isFut ? "CME:ETH1!" : "BINANCE:ETHUSDT") : isFut ? "COMEX:SI1!" : "OANDA:XAGUSD"
 instName = not known ? "⚠ UNKNOWN (gold rules)" : asset == 1 ? "NASDAQ" : asset == 2 ? "BITCOIN" : "GOLD"
 assetLow = asset == 1 ? "Nasdaq" : asset == 2 ? "bitcoin" : "oro"
+// money per 1.00 of price with 0.01 lot (gold: 1 lot = 100 oz → 0.01 lot = 1 oz → 1 USD) and the minimum DOL distance in price
+usdPx = iUsdPx > 0 ? iUsdPx : asset == 0 ? 1.0 : 0.0
+minPx = usdPx > 0 ? iMinUsd / usdPx : 0.0
 
 // ─────────────────────────────────────────────────────────────── HELPERS ────
 f_tfName(string tf) =>
@@ -2062,20 +2072,23 @@ if iThrMode == "Auto (learned)" and not sure and n70 >= iMinSamples
             effMinConv := 60 + (b - 1) * 5
             break
 
+// "Sí o sí" distance band in price: up to iSureMax × ATR, or twice the USD minimum when that is larger (gold: 10-20 USD)
+sureMaxPx = math.max(iSureMax * atrRef, 2.0 * minPx)
 // why the best target is not a DOL (HUD): the first gate it fails
 f_why(Cand c) =>
-    sure and not f_tf3(c.dir) ? "TF bias ✖" : sure and c.dist > iSureMax ? "far " + f_d1(c.dist) + "×ATR" :
+    sure and not f_tf3(c.dir) ? "TF bias ✖" : sure and c.dist * atrRef > sureMaxPx ? "far " + f_d1(c.dist) + "×ATR" :
          c.conv < effMinConv ? "score " + f_i(c.conv) + "<" + str.tostring(effMinConv) :
          c.cpot < baseMinPoT ? "PoT " + f_i(c.cpot) + "<" + f_i(baseMinPoT) + "%" :
          c.confs < baseConfs ? "✓" + str.tostring(c.confs) + "<" + str.tostring(baseConfs) + "/9" :
-         iUseADR and c.adrR < 0.0 ? "beyond ADR" : c.dist < iMinDist ? "too close" : newsNow ? "news" : "—"
+         iUseADR and c.adrR < 0.0 ? "beyond ADR" : c.dist < iMinDist or c.dist * atrRef < minPx ? "too close" : newsNow ? "news" : "—"
 // quality gate (slack > 0 = looser rule used to KEEP an already active DOL)
-// "Sí o sí": a new DOL needs 15m, 1H and 4H in its favour and to be within iSureMax × ATR; once shown it is kept while
+// A new DOL must be at least iMinDist × ATR and the USD minimum with 0.01 lot away (gold: 10 USD = 10.00 of price).
+// "Sí o sí": a new DOL also needs 15m, 1H and 4H in its favour and to be inside the band; once shown it is kept while
 // at least two timeframes still agree (dropping it would not change whether it gets touched, it would only flicker)
 f_gate(Cand c, float slack) =>
     c.conv > 0 and c.conv >= effMinConv - slack and c.cpot >= baseMinPoT - slack and c.confs >= baseConfs - (slack > 0 ? 1 : 0) and
-         (not iUseADR or c.adrR >= (slack > 0 ? -0.1 : 0.0)) and (slack > 0 or c.dist >= iMinDist) and (slack > 0 or not newsNow) and
-         (not sure or (slack > 0 ? (biasA == c.dir ? 1 : 0) + (biasB == c.dir ? 1 : 0) + (biasC == c.dir ? 1 : 0) >= 2 : f_tf3(c.dir) and c.dist <= iSureMax))
+         (not iUseADR or c.adrR >= (slack > 0 ? -0.1 : 0.0)) and (slack > 0 or (c.dist >= iMinDist and c.dist * atrRef >= minPx)) and (slack > 0 or not newsNow) and
+         (not sure or (slack > 0 ? (biasA == c.dir ? 1 : 0) + (biasB == c.dir ? 1 : 0) + (biasC == c.dir ? 1 : 0) >= 2 : f_tf3(c.dir) and c.dist * atrRef <= sureMaxPx))
 
 var string primKey  = ""
 var float  primLvl  = na
@@ -2795,7 +2808,8 @@ if drawNow
             f_hud(2, "PoT AI " + str.tostring(hzn) + "b", aiReady ? f_bar(s.cpot) + " " + f_d1(s.cpot) + "%" :
                  "learning · n " + str.tostring(aiN) + " · ~" + f_i(s.cpot) + "%", cMute, aiReady ? vc : cMute, cBg)
             f_hud(3, "Score ≥" + str.tostring(effMinConv) + " ✓" + str.tostring(s.confs) + "/9", f_bar(s.conv) + " " + f_i(s.conv) + "/100", cMute, vc, cBg)
-            f_hud(4, "Distance", str.tostring(s.dist, "#.##") + " × " + tfBName + " ATR " + (s.dir == 1 ? "↑" : "↓"), cMute, vc, cBg)
+            f_hud(4, "Distance", str.tostring(s.dist, "#.##") + " × " + tfBName + " ATR " + (s.dir == 1 ? "↑" : "↓") +
+                 (usdPx > 0 ? " · 0,01 lote " + f_d1(s.dist * atrRef * usdPx) + " USD" : ""), cMute, vc, cBg)
         else
             f_hud(1, "◇ NO TARGET", "in range", cMute, cMute, cRow)
         if conflict and oppI >= 0
@@ -2963,6 +2977,7 @@ f_dolMsg(Cand p) =>
     string b = "◆ " + f_grade(p.conv) + "  " + p.name + (p.merged > 0 ? "  ⊕" + str.tostring(p.merged) : "") + "  " + p.tf + "  " + f_d1(p.cpot) + "%  ✓" + str.tostring(p.confs) + "/9 · Score " + f_i(p.conv) + (conflict ? "  ⚠" : "")
     b += "\nObjetivo: " + p.name + " " + p.tf + " @ " + f_px(edge) + (p.zone ? "  (zona " + f_px(p.btm) + " – " + f_px(p.top) + ")" : "") + " · creado hace " + str.tostring(age) + " velas"
     b += "\nPrecio: " + f_px(close) + " · distancia " + str.tostring(dPts, format.mintick) + " (" + f_d1(p.dist) + "× ATR " + tfBName + ")"
+    b += usdPx > 0 ? "\n💵 Con 0,01 lote: ~" + str.tostring(dPts * usdPx, "#.00") + " USD hasta el DOL" + (asset == 0 ? " (" + f_i(dPts * 100) + " puntos de MT5 con 2 decimales)" : "") : ""
     b += "\nSesgo 4H " + f_arrow(biasC) + " 1H " + f_arrow(biasA) + " 15m " + f_arrow(biasB) + " · flujo " + f_yn(p.dir == 1 ? flowPct >= 55 : flowPct <= 45) +
          " · confluencia " + f_yn(p.merged > 0 or p.tier >= 3) + " · killzone " + f_yn(inKZ) + " · ADR " + f_yn(p.adrR >= 0) + " · DXY " + f_yn(p.dxyA >= 0.2)
     b += "\nFlujo de órdenes: " + f_i(flowPct) + "% compra" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid) + (close >= vwMid ? " (precio sobre)" : " (precio bajo)"))
@@ -3013,9 +3028,23 @@ f_dolLv(Cand p) =>
                 l += f_lv("opp", lv, na, "DOM " + f_d1(dlS.get(j)) + "x")
     l
 
+// a DOL is announced once per trading day, and never sooner than iAlCool minutes after the previous announcement
+var array<float> alL = array.new<float>()
+var int          alT = na
+if timeframe.change("D")
+    alL.clear()
 if iAlDol and evNew and primI >= 0
-    Cand p = cs.get(primI)
-    if p.cpot >= iAlMinPot
+    Cand  p  = cs.get(primI)
+    float pe = f_edge(p)
+    bool  seen = false
+    if alL.size() > 0
+        for i = 0 to alL.size() - 1
+            if math.abs(alL.get(i) - pe) <= iMergeTol * atrRef
+                seen := true
+                break
+    if p.cpot >= iAlMinPot and not seen and (na(alT) or time - alT >= iAlCool * 60000)
+        alL.push(pe)
+        alT := time
         alert(f_out("🎯 DOL NUEVO " + (p.dir == 1 ? "▲ " : "▼ ") + syminfo.ticker + " · " + instName, f_dolMsg(p), iAlFmt == "Telegram + foto" ? f_dolLv(p) : ""), alert.freq_once_per_bar_close)
 if iAlSig and (evBuy or evSell)
     float rrA = math.abs(sigEntry - sigSL) > 0 ? math.abs(sigTP - sigEntry) / math.abs(sigEntry - sigSL) : 0.0

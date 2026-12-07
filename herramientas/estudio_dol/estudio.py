@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 ET = ZoneInfo("America/New_York")
-HS = (60, 120, 240)
+HS = (60, 120, 240, 480)
 
 
 def load(path):
@@ -207,7 +207,8 @@ def run(sym_path, sym, crypto=False):
                 mom30 = (c[i] - c[max(0, i - 30)]) * side / a15
                 oppsw = int(np.any((S == -side) & (W > i - 60) & (W <= i) & (B < W)))
                 rows.append([sym, i, int(j), side, T[j], round(mom15, 3), round(mom30, 3), oppsw, round(datr, 3), rank, int(eq), g[0] == side, g[1] == side, g[2] == side, al, agst,
-                             int(kz), em, round(pot[60], 4), round(pot[120], 4), round(pot[240], 4), out[60], out[120], out[240]])
+                             int(kz), em, round(pot[60], 4), round(pot[120], 4), round(pot[240], 4), out[60], out[120], out[240], out[480],
+                             round(dist, 4), round(a15, 4)])
     return rows
 
 
@@ -221,6 +222,6 @@ if __name__ == "__main__":
     with open(f"{base}/cands.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["sym", "i", "lid", "side", "type", "mom15", "mom30", "oppsw", "datr", "rank", "eq", "al15", "al60", "al240", "aln", "agn", "kz", "etmin",
-                    "pot60", "pot120", "pot240", "hit60", "hit120", "hit240"])
+                    "pot60", "pot120", "pot240", "hit60", "hit120", "hit240", "hit480", "dpx", "atr15"])
         w.writerows(allrows)
     print("total", len(allrows))
