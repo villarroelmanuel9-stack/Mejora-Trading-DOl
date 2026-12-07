@@ -199,8 +199,8 @@ iVpBars  = input.int(240, "Volume Profile Lookback (chart bars)", minval = 60, m
 grpBt = "🐋 Big Trades · Niveles DOM (ideas de ATAS, aprox.)"
 iBtOn   = input.bool(true, "Big Trades adaptativos", group = grpBt,
      tooltip = "Idea de 'Adaptive Big Trades' de ATAS, escrita desde cero para TradingView: marca las ráfagas de volumen mucho mayores de lo normal (burbuja verde = compra agresiva, roja = venta). El umbral se adapta solo: percentil de las últimas operaciones (funciona igual con volumen real o de ticks). TradingView no da cada operación (tick a tick) como ATAS: aquí cada intrabar (o cada vela) cuenta como una operación.")
-iBtSrc  = input.string("Velas del gráfico", "   Resolución", options = ["Velas del gráfico", "1 min", "30S", "15S", "10S", "5S", "1S"], group = grpBt,
-     tooltip = "Intrabar = más preciso: burbujas dentro de la vela y delta real por intrabar (mejora el flujo de órdenes de todo el indicador). '1 min' sirve en cualquier plan, en gráficos de 5 minutos o más. Los segundos (30S…1S) exigen plan Plus o superior: con un plan menor el indicador se detiene con error; en ese caso vuelve a 'Velas del gráfico'.")
+iBtSrc  = input.string("1 min", "   Resolución", options = ["1 min", "Velas del gráfico", "30S", "15S", "10S", "5S", "1S"], group = grpBt,
+     tooltip = "1 min (por defecto): siempre lee velas de 1 minuto, en vivo. En el gráfico de 1m son las mismas velas; en 5m, 15m o 1H usa las velas de 1m de adentro (cualquier plan). Los segundos (30S…1S) son más finos pero exigen plan Plus o superior: con un plan menor el indicador se detiene con error.")
 iBtSym  = input.symbol("", "   Volumen de (vacío = el del gráfico)", group = grpBt,
      tooltip = "OANDA y otros CFD solo tienen volumen de ticks. Para volumen real usa el futuro: COMEX:GC1! (oro), CME_MINI:NQ1! (Nasdaq), BINANCE:BTCUSDT (Bitcoin). Los precios se trasladan a tu gráfico restando la diferencia futuro–contado. Los futuros CME necesitan su paquete de datos (si no, llegan con retraso).")
 iBtTop  = input.float(5.0, "   Top % de operaciones más grandes", minval = 0.5, maxval = 15.0, step = 0.5, group = grpBt,
@@ -1082,11 +1082,13 @@ var float dayOpen = na
 if timeframe.change("D")
     dayOpen := open
 
-// ── Big Trades (adaptive). Each intrabar (or chart bar) is one "trade": side from its own move,
-// A trade is big when it is in the top iBtTop % of the last iBtLen trades EITHER by raw volume (busy sessions) OR by its size
-// relative to the local activity (median of the last 30 trades), so quiet hours still show their big trades (a raw threshold
-// left over from a busy session hid every recent bubble). Thresholds come from the windows BEFORE this bar.
-// A percentile works the same on real and on tick volume (tick counts are too smooth for a mean + k·σ rule).
+// ── Big Trades (adaptive). Each 1-minute candle (or intrabar) is one "trade": side from its own move.
+// A trade is big when its size relative to the local activity (median of the last 20 trades) is in the top iBtTop % of the
+// last iBtLen relative sizes, or its raw volume is in the top iBtTop % and it is still ≥ 1.3× the local median.
+// The relative test is what works live: realtime CFD volume is built from the ticks TradingView receives and can have another
+// scale than the provider's history, so a raw threshold from history never (or always) fired on live candles.
+// Thresholds come from the windows BEFORE this bar; the forming candle is tested on every tick (its bubble appears as soon as
+// its volume crosses the threshold) and the windows only learn from closed candles.
 string btTf    = iBtSrc == "1 min" ? "1" : iBtSrc == "Velas del gráfico" ? timeframe.period : iBtSrc
 bool   btIntra = iBtSrc != "Velas del gráfico" and timeframe.in_seconds() > timeframe.in_seconds(btTf)
 string btSymR  = iBtSym == "" ? syminfo.tickerid : iBtSym
@@ -1098,7 +1100,7 @@ var array<int>   btBD = array.new<int>()
 var array<float> btBR = array.new<float>()                    // size vs the threshold (bubble size)
 var array<float> btBQ = array.new<float>()                    // raw volume of each big trade (text in the bubble)
 var array<float> btWin = array.new<float>()                   // last iBtLen trade volumes (raw)
-var array<float> btLoc = array.new<float>()                   // last 30 trade volumes (local activity)
+var array<float> btLoc = array.new<float>()                   // last 20 trade volumes (local activity)
 var array<float> btRat = array.new<float>()                   // last iBtLen relative sizes (volume / local median)
 var float btM     = na                                        // local median trade volume
 var float btPrevC = na
@@ -1112,7 +1114,7 @@ float btSellV = 0.0
 float ivDelta = 0.0
 float ivVol   = 0.0
 float btThr   = na
-if (iBtOn or iDlOn) and barstate.isconfirmed
+if iBtOn or iDlOn
     array<float> eO = array.new<float>()
     array<float> eC = array.new<float>()
     array<float> eV = array.new<float>()
@@ -1133,18 +1135,19 @@ if (iBtOn or iDlOn) and barstate.isconfirmed
     float medA = warm ? btWin.median() : na
     btThr := warm ? math.min(thrA, thrR * med) : na
     btM   := warm ? med : btM
+    float pc = btPrevC
     if ne > 0
         for i = 0 to ne - 1
             float v = nz(eV.get(i))
             float o = eO.get(i)
             float c = eC.get(i)
             if v > 0 and not na(c)
-                int sd = c > o ? 1 : c < o ? -1 : na(btPrevC) ? 0 : c > btPrevC ? 1 : c < btPrevC ? -1 : 0
+                int sd = c > o ? 1 : c < o ? -1 : na(pc) ? 0 : c > pc ? 1 : c < pc ? -1 : 0
                 ivDelta += sd * v
                 ivVol   += v
                 float r    = warm ? v / med : na
                 bool  bigR = warm and r >= thrR and r >= 1.3
-                bool  bigA = warm and v >= thrA and v >= 1.3 * medA
+                bool  bigA = warm and v >= thrA and v >= 1.3 * medA and r >= 1.3
                 if (bigR or bigA) and sd != 0
                     btBP.push(btIntra ? c - btBas : hlc3)
                     btBV.push(r)
@@ -1153,8 +1156,10 @@ if (iBtOn or iDlOn) and barstate.isconfirmed
                     btBD.push(sd)
                     btBuyV  += sd == 1 ? r : 0.0
                     btSellV += sd == -1 ? r : 0.0
-                btPrevC := c
-        // the windows are updated after the test (a trade never sets its own threshold)
+                pc := c
+    // the windows learn only from closed candles, after the test (a trade never sets its own threshold)
+    if ne > 0 and barstate.isconfirmed
+        btPrevC := pc
         for i = 0 to ne - 1
             float v = nz(eV.get(i))
             if v > 0
@@ -1162,7 +1167,7 @@ if (iBtOn or iDlOn) and barstate.isconfirmed
                     btRat.push(v / med)
                 btLoc.push(v)
                 btWin.push(v)
-        while btLoc.size() > 30
+        while btLoc.size() > 20
             btLoc.shift()
         while btWin.size() > iBtLen
             btWin.shift()

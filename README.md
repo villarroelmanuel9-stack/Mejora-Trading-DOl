@@ -164,10 +164,17 @@ desde cero para TradingView. No se copió código de ATAS: solo la idea.
   En una prueba con 5 días de Nasdaq 1 minuto salieron de 3 a 8 burbujas por hora, también en las últimas horas.
 - Como en ATAS, la burbuja **crece con la operación**: cinco tamaños según cuánto supera el umbral (1,3×, 1,8×, 2,6× y 4×).
   Las burbujas medianas o mayores llevan **el volumen escrito** (`1.2K`), en las 40 más recientes.
-- Por vela se dibuja la mayor compra y la mayor venta, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
+- Por vela se dibuja la mayor operación, con el color de su lado, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
+- **En vivo:** la vela que se está formando se revisa en cada tick, y su burbuja aparece apenas su volumen pasa el umbral, sin
+  esperar el cierre. Los umbrales solo aprenden de velas cerradas.
+  - El volumen de las velas en vivo de los CFD lo arma TradingView con los ticks que recibe, y puede tener otra escala que el
+    historial del proveedor. Por eso la prueba principal es **relativa** (contra la mediana de las últimas 20 velas): se
+    adapta en unos 10 minutos. Antes, el umbral absoluto del historial no se alcanzaba en vivo, y las burbujas solo
+    aparecían en velas pasadas.
 - **Resolución** (grupo 🐋):
-  - *Velas del gráfico* funciona en cualquier plan.
-  - *1 min* es para gráficos de 5 minutos o más.
+  - *1 min* (por defecto): siempre lee velas de 1 minuto. En el gráfico de 1m son las mismas velas; en 5m, 15m o 1H usa
+    las velas de 1m de adentro. Funciona en cualquier plan.
+  - *Velas del gráfico*: usa la vela del gráfico tal cual, en cualquier temporalidad.
   - *30S…1S* exige plan **Plus o superior**. Con un plan menor el indicador se detiene con error.
   - Con intrabar, el **delta pasa a ser real por intrabar**, en vez de estimado por la posición del cierre. Eso mejora el flujo, el CVD y los eventos de todo el indicador.
 - **Volumen real:** OANDA solo tiene volumen de ticks. En *Volumen de* puedes poner el futuro:
