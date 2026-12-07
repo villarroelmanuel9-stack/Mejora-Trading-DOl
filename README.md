@@ -154,13 +154,14 @@ Lo que más separa un rebote de una ruptura es **hacia dónde va la mayoría del
 Son dos herramientas de la plataforma de order flow ATAS (*Adaptive Big Trades* y *DOM Levels*), reconstruidas
 desde cero para TradingView. No se copió código de ATAS: solo la idea.
 
-**Big Trades adaptativos** (burbujas cian = compra agresiva, magenta = venta; colores configurables)
+**Big Trades adaptativos** (burbujas translúcidas: verde = compra agresiva, rosa = venta; colores configurables)
 - Cada intrabar, o cada vela si no usas intrabar, cuenta como una "operación". Se marca como grande cuando está en el
-  **3 % de operaciones más grandes** de las últimas 300 (*Top %*), y al menos 1,3 veces la mediana. Es un percentil, así que
+  **6 % de operaciones más grandes** de las últimas 300 (*Top %*), y al menos 1,3 veces la mediana. Es un percentil, así que
   se adapta solo a cada mercado y sesión, y funciona igual con volumen real o con el volumen de ticks de los CFD
-  (OANDA, Capital.com). Con 3 % salen unas 2 burbujas por hora en 1 minuto.
-- Tres tamaños, según cuánto supera el umbral (menos de 1,5×, de 1,5× a 2,5×, más de 2,5×). Por vela se dibuja la mayor
-  compra y la mayor venta, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
+  (OANDA, Capital.com). Con 6 % salen unas 4 burbujas por hora en 1 minuto.
+- Como en ATAS, la burbuja **crece con la operación**: cinco tamaños según cuánto supera el umbral (1,3×, 1,8×, 2,6× y 4×).
+  Las burbujas medianas o mayores llevan **el volumen escrito** (`1.2K`), en las 40 más recientes.
+- Por vela se dibuja la mayor compra y la mayor venta, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
 - **Resolución** (grupo 🐋):
   - *Velas del gráfico* funciona en cualquier plan.
   - *1 min* es para gráficos de 5 minutos o más.
@@ -170,13 +171,14 @@ desde cero para TradingView. No se copió código de ATAS: solo la idea.
   - `COMEX:GC1!` (oro), `CME_MINI:NQ1!` (Nasdaq) o `BINANCE:BTCUSDT` (Bitcoin).
   - Los precios se trasladan a tu gráfico restando la diferencia entre futuro y contado.
 
-**🔥 Hot zones · Niveles DOM** (cajas de color calor: amarillo → naranja → rojo según la fuerza, con `🔥 3.2× ▲/▼`)
+**🔥 Hot zones · Niveles DOM** (bandas tipo mapa de calor: halo suave, cuerpo y núcleo brillante; de amarillo a rojo
+según la fuerza relativa a la zona más fuerte, con la etiqueta `▲ 3.2×  26791.0`)
 - TradingView **no da el libro de órdenes**. Se aproxima así: donde hubo una gran operación o una absorción
   (mucho volumen y el precio no pasó) queda un nivel de **liquidez en reposo**.
   - ▲ = demanda / soporte (compradores defendiendo o vendedores absorbidos); ▼ = oferta / resistencia.
-  - Vive hasta que una vela cierra al otro lado por más de media ATR (con 3 velas de gracia), o 480 velas.
+  - Vive hasta que una vela cierra al otro lado por más de 0,75 ATR (con 3 velas de gracia), o 720 velas.
   - Los niveles cercanos se suman.
-  - Se muestran los 5 más fuertes.
+  - Se muestran los 8 más fuertes.
 
 **Cómo suben el acierto**
 - **PoT AI:** recibe dos datos nuevos (36 en total) y aprende en tu gráfico cuánto pesa cada uno.

@@ -208,17 +208,19 @@ iBtSrc  = input.string("Velas del gráfico", "   Resolución", options = ["Velas
      tooltip = "Intrabar = más preciso: burbujas dentro de la vela y delta real por intrabar (mejora el flujo de órdenes de todo el indicador). '1 min' sirve en cualquier plan, en gráficos de 5 minutos o más. Los segundos (30S…1S) exigen plan Plus o superior: con un plan menor el indicador se detiene con error; en ese caso vuelve a 'Velas del gráfico'.")
 iBtSym  = input.symbol("", "   Volumen de (vacío = el del gráfico)", group = grpBt,
      tooltip = "OANDA y otros CFD solo tienen volumen de ticks. Para volumen real usa el futuro: COMEX:GC1! (oro), CME_MINI:NQ1! (Nasdaq), BINANCE:BTCUSDT (Bitcoin). Los precios se trasladan a tu gráfico restando la diferencia futuro–contado. Los futuros CME necesitan su paquete de datos (si no, llegan con retraso).")
-iBtTop  = input.float(3.0, "   Top % de operaciones más grandes", minval = 0.5, maxval = 10.0, step = 0.5, group = grpBt,
-     tooltip = "Marca este porcentaje de las operaciones más grandes de la memoria adaptativa (las últimas 300). 3 = ~2 burbujas por hora en 1 minuto, en cualquier activo y sesión. Más bajo = menos burbujas, solo las enormes.")
+iBtTop  = input.float(6.0, "   Top % de operaciones más grandes", minval = 0.5, maxval = 15.0, step = 0.5, group = grpBt,
+     tooltip = "Marca este porcentaje de las operaciones más grandes de la memoria adaptativa (las últimas 300). 6 = ~4 burbujas por hora en 1 minuto, en cualquier activo y sesión. Más bajo = menos burbujas, solo las enormes; más alto = más marcas.")
 iBtLen  = input.int(300, "   Memoria adaptativa (operaciones)", minval = 50, maxval = 3000, group = grpBt)
 iBtShow = input.bool(true, "   Mostrar burbujas", group = grpBt)
-iBtCB   = input.color(color.new(#00E5FF, 0), "   Color burbuja compra", group = grpBt)
-iBtCS   = input.color(color.new(#FF3DF5, 0), "   Color burbuja venta", group = grpBt)
+iBtCB   = input.color(color.new(#19D3A2, 35), "   Color burbuja compra", group = grpBt)
+iBtCS   = input.color(color.new(#FF4F7B, 35), "   Color burbuja venta", group = grpBt)
+iBtTxt  = input.bool(true, "   Volumen escrito en las burbujas grandes", group = grpBt,
+     tooltip = "Como en ATAS: el volumen de la operación (1.2K, 3.4M…) dentro de las burbujas de tamaño medio o mayor, en las 40 más recientes.")
 iDlOn   = input.bool(true, "🔥 Hot zones · Niveles DOM (liquidez en reposo, aprox.)", group = grpBt,
      tooltip = "Idea de 'DOM Levels' de ATAS. TradingView no da el libro de órdenes (DOM), así que se aproxima: donde hubo una gran operación o una absorción (mucho volumen y el precio no pasó) queda un nivel de liquidez en reposo hasta que el precio lo atraviesa. Los niveles entre el precio y el DOL son 'muros' que frenan el camino; la IA (PoT AI) aprende cuánto pesan en tu gráfico.")
 iDlShow = input.bool(true, "   Mostrar hot zones", group = grpBt)
-iDlMax  = input.int(5, "   Máx. hot zones en pantalla", minval = 1, maxval = 12, group = grpBt)
-iDlLife = input.int(480, "   Vida máxima (velas)", minval = 60, maxval = 3000, group = grpBt)
+iDlMax  = input.int(8, "   Máx. hot zones en pantalla", minval = 1, maxval = 15, group = grpBt)
+iDlLife = input.int(720, "   Vida máxima (velas)", minval = 60, maxval = 3000, group = grpBt)
 
 grpZr = "🧲 Zone Reaction (touches · volume → DOL)"
 iZrOn    = input.bool(true, "Track Touches of FVG / OB Zones", group = grpZr,
@@ -1090,6 +1092,7 @@ var array<float> btBP = array.new<float>()                    // this bar's big 
 var array<float> btBV = array.new<float>()
 var array<int>   btBD = array.new<int>()
 var array<float> btBR = array.new<float>()                    // size vs the threshold (bubble size)
+var array<float> btBQ = array.new<float>()                    // raw volume of each big trade (text in the bubble)
 var array<float> btWin = array.new<float>()                   // rolling window of trade volumes
 var float btM     = na                                        // median trade volume
 var float btPrevC = na
@@ -1097,6 +1100,7 @@ btBP.clear()
 btBV.clear()
 btBD.clear()
 btBR.clear()
+btBQ.clear()
 float btBuyV  = 0.0
 float btSellV = 0.0
 float ivDelta = 0.0
@@ -1134,6 +1138,7 @@ if (iBtOn or iDlOn) and barstate.isconfirmed
                     btBP.push(btIntra ? c - btBas : hlc3)
                     btBV.push(v / med)
                     btBR.push(v / math.max(thr, syminfo.mintick))
+                    btBQ.push(v)
                     btBD.push(sd)
                     btBuyV  += sd == 1 ? v / med : 0.0
                     btSellV += sd == -1 ? v / med : 0.0
@@ -1271,7 +1276,7 @@ if iDlOn and barstate.isconfirmed
         for j = dlP.size() - 1 to 0
             float lv = dlP.get(j)
             int   age  = bar_index - dlB.get(j)
-            bool  thru = (dlU.get(j) == 1 and close > lv + 0.5 * dlAtr) or (dlU.get(j) == -1 and close < lv - 0.5 * dlAtr)
+            bool  thru = (dlU.get(j) == 1 and close > lv + 0.75 * dlAtr) or (dlU.get(j) == -1 and close < lv - 0.75 * dlAtr)
             bool  gone = (age >= 3 and thru) or age > iDlLife
             if gone
                 dlP.remove(j)
@@ -2685,30 +2690,51 @@ f_tip(Cand c) =>
 
 // ── Big Trades bubbles (kept as they appear) and DOM levels (redrawn)
 // bubbles as plot shapes (not labels: they are never garbage-collected and stay on the whole history).
-// Per bar: the largest big buy and the largest big sell, in three sizes by how far they beat the threshold
-// (< 1.5× · 1.5–2.5× · ≥ 2.5×).
+// Per bar: the largest big buy and the largest big sell. Like ATAS, the bubble grows with the trade: five sizes by how far
+// it beats the adaptive threshold (< 1.3× · 1.3–1.8× · 1.8–2.6× · 2.6–4× · ≥ 4×), translucent so the candles stay readable.
 float bbP = na
 float bbM = 0.0
+float bbQ = na
 float bsP = na
 float bsM = 0.0
+float bsQ = na
 if btBP.size() > 0
     for i = 0 to btBP.size() - 1
         float m = btBR.get(i)
         if btBD.get(i) == 1 and m > bbM
             bbM := m
             bbP := btBP.get(i)
+            bbQ := btBQ.get(i)
         else if btBD.get(i) == -1 and m > bsM
             bsM := m
             bsP := btBP.get(i)
+            bsQ := btBQ.get(i)
 bool btVis = iBtOn and iBtShow
-cBuyB  = iBtCB                                                // contrasting colours: never blend into the candles
+cBuyB  = iBtCB
 cSellB = iBtCS
-plotshape(btVis and bbM < 1.5 ? bbP : na, "Big trade compra", shape.circle, location.absolute, cBuyB, size = size.small, display = display.pane)
-plotshape(btVis and bbM >= 1.5 and bbM < 2.5 ? bbP : na, "Big trade compra grande", shape.circle, location.absolute, cBuyB, size = size.normal, display = display.pane)
-plotshape(btVis and bbM >= 2.5 ? bbP : na, "Big trade compra enorme", shape.circle, location.absolute, cBuyB, size = size.large, display = display.pane)
-plotshape(btVis and bsM < 1.5 ? bsP : na, "Big trade venta", shape.circle, location.absolute, cSellB, size = size.small, display = display.pane)
-plotshape(btVis and bsM >= 1.5 and bsM < 2.5 ? bsP : na, "Big trade venta grande", shape.circle, location.absolute, cSellB, size = size.normal, display = display.pane)
-plotshape(btVis and bsM >= 2.5 ? bsP : na, "Big trade venta enorme", shape.circle, location.absolute, cSellB, size = size.large, display = display.pane)
+plotshape(btVis and bbM < 1.3 ? bbP : na, "Big trade compra · 1", shape.circle, location.absolute, cBuyB, size = size.tiny, display = display.pane)
+plotshape(btVis and bbM >= 1.3 and bbM < 1.8 ? bbP : na, "Big trade compra · 2", shape.circle, location.absolute, cBuyB, size = size.small, display = display.pane)
+plotshape(btVis and bbM >= 1.8 and bbM < 2.6 ? bbP : na, "Big trade compra · 3", shape.circle, location.absolute, cBuyB, size = size.normal, display = display.pane)
+plotshape(btVis and bbM >= 2.6 and bbM < 4.0 ? bbP : na, "Big trade compra · 4", shape.circle, location.absolute, cBuyB, size = size.large, display = display.pane)
+plotshape(btVis and bbM >= 4.0 ? bbP : na, "Big trade compra · 5", shape.circle, location.absolute, cBuyB, size = size.huge, display = display.pane)
+plotshape(btVis and bsM < 1.3 ? bsP : na, "Big trade venta · 1", shape.circle, location.absolute, cSellB, size = size.tiny, display = display.pane)
+plotshape(btVis and bsM >= 1.3 and bsM < 1.8 ? bsP : na, "Big trade venta · 2", shape.circle, location.absolute, cSellB, size = size.small, display = display.pane)
+plotshape(btVis and bsM >= 1.8 and bsM < 2.6 ? bsP : na, "Big trade venta · 3", shape.circle, location.absolute, cSellB, size = size.normal, display = display.pane)
+plotshape(btVis and bsM >= 2.6 and bsM < 4.0 ? bsP : na, "Big trade venta · 4", shape.circle, location.absolute, cSellB, size = size.large, display = display.pane)
+plotshape(btVis and bsM >= 4.0 ? bsP : na, "Big trade venta · 5", shape.circle, location.absolute, cSellB, size = size.huge, display = display.pane)
+// volume written on the bubble (medium size and up), the 40 most recent
+f_kfmt(float v) =>
+    v >= 1e6 ? str.tostring(v / 1e6, "#.#") + "M" : v >= 1e3 ? str.tostring(v / 1e3, "#.#") + "K" : str.tostring(v, "#")
+var array<label> btTxt = array.new<label>()
+if btVis and iBtTxt and barstate.isconfirmed and bar_index > last_bar_index - 2000
+    if not na(bbP) and bbM >= 1.8
+        btTxt.push(label.new(bar_index, bbP, f_kfmt(bbQ), style = label.style_label_center, color = color(na), textcolor = color.white,
+             size = bbM >= 4.0 ? size.small : size.tiny, text_font_family = font.family_monospace))
+    if not na(bsP) and bsM >= 1.8
+        btTxt.push(label.new(bar_index, bsP, f_kfmt(bsQ), style = label.style_label_center, color = color(na), textcolor = color.white,
+             size = bsM >= 4.0 ? size.small : size.tiny, text_font_family = font.family_monospace))
+    while btTxt.size() > 40
+        btTxt.shift().delete()
 // ─────────────────────────────────────────────────────────────── VISUALS (draw) ──
 var array<line>  dLines  = array.new<line>()
 var array<label> dLabels = array.new<label>()
@@ -2918,6 +2944,9 @@ if iDlOn and iDlShow and drawNow
     if nL > 0
         array<bool> used = array.new<bool>(nL, false)
         float hz = math.max(0.35 * dlAtr, 3.0 * syminfo.mintick)
+        float sMax = 0.0
+        for j = 0 to nL - 1
+            sMax := math.max(sMax, dlS.get(j))
         for k = 1 to math.min(iDlMax, nL)
             int best = -1
             for j = 0 to nL - 1
@@ -2927,12 +2956,17 @@ if iDlOn and iDlShow and drawNow
                 used.set(best, true)
                 float lv  = dlP.get(best)
                 float st  = dlS.get(best)
-                color hc  = st >= 8.0 ? #FF4D1F : st >= 4.0 ? #FF8A2A : #FFC24A        // heat: yellow → orange → red
+                // heat-map look (like a DOM heat map): a soft outer glow, a body and a bright core; colour from cool to hot
+                // by strength relative to the strongest zone on screen
+                color hc  = color.from_gradient(st / math.max(sMax, 1e-9), 0.0, 1.0, #FFD25A, #FF2E2E)
                 bool  res = dlU.get(best) == 1
-                dlBoxes.push(box.new(dlB.get(best), lv + hz, bar_index + 12, lv - hz, border_color = color.new(hc, 0), border_width = 2,
-                     bgcolor = color.new(hc, st >= 8.0 ? 40 : st >= 4.0 ? 50 : 60)))
-                dlLbls.push(label.new(bar_index + 12, lv, "🔥 " + str.tostring(st, "#.0") + "× " + (res ? "▼" : "▲"), style = label.style_label_left, color = color(na),
-                     textcolor = hc, size = size.normal, text_font_family = font.family_monospace,
+                int   x0  = dlB.get(best)
+                int   x1  = bar_index + 12
+                dlBoxes.push(box.new(x0, lv + hz, x1, lv - hz, border_color = color(na), bgcolor = color.new(hc, 86)))
+                dlBoxes.push(box.new(x0, lv + hz * 0.55, x1, lv - hz * 0.55, border_color = color(na), bgcolor = color.new(hc, 72)))
+                dlBoxes.push(box.new(x0, lv + hz * 0.18, x1, lv - hz * 0.18, border_color = color.new(hc, 10), border_width = 1, bgcolor = color.new(hc, 35)))
+                dlLbls.push(label.new(x1, lv, (res ? "▼ " : "▲ ") + str.tostring(st, "#.0") + "×  " + str.tostring(lv, format.mintick), style = label.style_label_left,
+                     color = color.new(hc, 15), textcolor = #0B0A07, size = size.small, text_font_family = font.family_monospace,
                      tooltip = "Hot zone · liquidez en reposo aproximada (" + (res ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + str.tostring(st, "#.0") + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
 
 // ─────────────────────────────────────────────────────────────── ALERTS ─────
