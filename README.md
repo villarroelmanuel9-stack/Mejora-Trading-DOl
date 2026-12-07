@@ -154,10 +154,12 @@ Lo que más separa un rebote de una ruptura es **hacia dónde va la mayoría del
 Son dos herramientas de la plataforma de order flow ATAS (*Adaptive Big Trades* y *DOM Levels*), reconstruidas
 desde cero para TradingView. No se copió código de ATAS: solo la idea.
 
-**Big Trades adaptativos** (burbujas verdes = compra agresiva, rojas = venta)
-- Cada intrabar, o cada vela si no usas intrabar, cuenta como una "operación". Se marca como grande cuando su volumen
-  supera la **media + 3 desviaciones** de las últimas 300 operaciones. El umbral se adapta solo a cada mercado y hora.
-- El tamaño de la burbuja depende de cuántas veces supera a la operación media (4× y 8×). Por vela se dibuja la mayor
+**Big Trades adaptativos** (burbujas cian = compra agresiva, magenta = venta; colores configurables)
+- Cada intrabar, o cada vela si no usas intrabar, cuenta como una "operación". Se marca como grande cuando está en el
+  **3 % de operaciones más grandes** de las últimas 300 (*Top %*), y al menos 1,3 veces la mediana. Es un percentil, así que
+  se adapta solo a cada mercado y sesión, y funciona igual con volumen real o con el volumen de ticks de los CFD
+  (OANDA, Capital.com). Con 3 % salen unas 2 burbujas por hora en 1 minuto.
+- Tres tamaños, según cuánto supera el umbral (menos de 1,5×, de 1,5× a 2,5×, más de 2,5×). Por vela se dibuja la mayor
   compra y la mayor venta, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
 - **Resolución** (grupo 🐋):
   - *Velas del gráfico* funciona en cualquier plan.
