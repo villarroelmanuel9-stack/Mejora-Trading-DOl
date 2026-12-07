@@ -213,10 +213,10 @@ iBtK    = input.float(3.0, "   Sensibilidad (desviaciones sobre la media)", minv
 iBtLen  = input.int(300, "   Memoria adaptativa (operaciones)", minval = 50, maxval = 3000, group = grpBt)
 iBtShow = input.bool(true, "   Mostrar burbujas", group = grpBt)
 iBtMax  = input.int(12, "   Máx. burbujas en pantalla", minval = 3, maxval = 40, group = grpBt)
-iDlOn   = input.bool(true, "Niveles DOM (liquidez en reposo, aprox.)", group = grpBt,
+iDlOn   = input.bool(true, "🔥 Hot zones · Niveles DOM (liquidez en reposo, aprox.)", group = grpBt,
      tooltip = "Idea de 'DOM Levels' de ATAS. TradingView no da el libro de órdenes (DOM), así que se aproxima: donde hubo una gran operación o una absorción (mucho volumen y el precio no pasó) queda un nivel de liquidez en reposo hasta que el precio lo atraviesa. Los niveles entre el precio y el DOL son 'muros' que frenan el camino; la IA (PoT AI) aprende cuánto pesan en tu gráfico.")
-iDlShow = input.bool(true, "   Mostrar niveles", group = grpBt)
-iDlMax  = input.int(5, "   Máx. niveles en pantalla", minval = 1, maxval = 12, group = grpBt)
+iDlShow = input.bool(true, "   Mostrar hot zones", group = grpBt)
+iDlMax  = input.int(5, "   Máx. hot zones en pantalla", minval = 1, maxval = 12, group = grpBt)
 iDlLife = input.int(480, "   Vida máxima (velas)", minval = 60, maxval = 3000, group = grpBt)
 
 grpZr = "🧲 Zone Reaction (touches · volume → DOL)"
@@ -1127,7 +1127,7 @@ if (iBtOn or iDlOn) and barstate.isconfirmed
                     float thr = btM + iBtK * math.sqrt(math.max(0.0, btQ - btM * btM))
                     btThr := thr
                     if btWarm >= 50 and v >= thr and v >= 2.0 * btM and sd != 0
-                        btBP.push(c - btBas)
+                        btBP.push(btIntra ? c - btBas : hlc3)
                         btBV.push(v / btM)
                         btBD.push(sd)
                         btBuyV  += sd == 1 ? v / btM : 0.0
@@ -1226,16 +1226,22 @@ dlAtr = nz(ta.atr(14), syminfo.mintick)
 if iDlOn and barstate.isconfirmed
     array<float> nP = array.new<float>()
     array<float> nS = array.new<float>()
+    array<int>   nU = array.new<int>()
     if btBP.size() > 0
         for i = 0 to btBP.size() - 1
-            nP.push(btBP.get(i))
+            float bp = btBP.get(i)
+            nP.push(bp)
             nS.push(btBV.get(i))
-    if absBuyE
+            // a big buy that could not lift price = offers resting above (resistance); otherwise buyers defend it (support)
+            nU.push(btBD.get(i) == 1 ? (close < bp ? 1 : -1) : (close > bp ? -1 : 1))
+    if absBuyE                                                  // sellers absorbed at the low: bids resting there
         nP.push(low)
         nS.push(math.max(2.0, rvol))
-    if absSellE
+        nU.push(-1)
+    if absSellE                                                 // buyers absorbed at the high: offers resting there
         nP.push(high)
         nS.push(math.max(2.0, rvol))
+        nU.push(1)
     if nP.size() > 0
         for i = 0 to nP.size() - 1
             float px = nP.get(i)
@@ -1251,11 +1257,13 @@ if iDlOn and barstate.isconfirmed
                 dlP.push(px)
                 dlS.push(nS.get(i))
                 dlB.push(bar_index)
-                dlU.push(px >= close ? 1 : -1)
+                dlU.push(nU.get(i))
     if dlP.size() > 0
         for j = dlP.size() - 1 to 0
             float lv = dlP.get(j)
-            bool  gone = (dlU.get(j) == 1 and close > lv + 0.25 * dlAtr) or (dlU.get(j) == -1 and close < lv - 0.25 * dlAtr) or bar_index - dlB.get(j) > iDlLife
+            int   age  = bar_index - dlB.get(j)
+            bool  thru = (dlU.get(j) == 1 and close > lv + 0.5 * dlAtr) or (dlU.get(j) == -1 and close < lv - 0.5 * dlAtr)
+            bool  gone = (age >= 3 and thru) or age > iDlLife
             if gone
                 dlP.remove(j)
                 dlS.remove(j)
@@ -2678,16 +2686,17 @@ if iBtOn and iBtShow and barstate.isconfirmed and btBP.size() > 0 and bar_index 
              tooltip = (up ? "Big trade COMPRA " : "Big trade VENTA ") + str.tostring(m, "#.0") + "× la operación media @ " + str.tostring(btBP.get(i), format.mintick)))
     while btLbls.size() > iBtMax
         btLbls.shift().delete()
-var array<line>  dlLines = array.new<line>()
+var array<box>   dlBoxes = array.new<box>()
 var array<label> dlLbls  = array.new<label>()
 if iDlOn and iDlShow and drawNow
-    while dlLines.size() > 0
-        dlLines.pop().delete()
+    while dlBoxes.size() > 0
+        dlBoxes.pop().delete()
     while dlLbls.size() > 0
         dlLbls.pop().delete()
     int nL = dlP.size()
     if nL > 0
         array<bool> used = array.new<bool>(nL, false)
+        float hz = math.max(0.12 * dlAtr, 2.0 * syminfo.mintick)
         for k = 1 to math.min(iDlMax, nL)
             int best = -1
             for j = 0 to nL - 1
@@ -2695,13 +2704,15 @@ if iDlOn and iDlShow and drawNow
                     best := j
             if best >= 0
                 used.set(best, true)
-                float lv = dlP.get(best)
-                float st = dlS.get(best)
-                dlLines.push(line.new(dlB.get(best), lv, bar_index + 6, lv, color = color.new(cBig, st >= 8.0 ? 15 : st >= 4.0 ? 35 : 55),
-                     width = st >= 8.0 ? 3 : st >= 4.0 ? 2 : 1))
-                dlLbls.push(label.new(bar_index + 6, lv, "DOM " + str.tostring(st, "#.0") + "×", style = label.style_label_left, color = color(na),
-                     textcolor = color.new(cBig, 25), size = size.tiny, text_font_family = font.family_monospace,
-                     tooltip = "Liquidez en reposo aproximada (" + (dlU.get(best) == 1 ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + str.tostring(st, "#.0") + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
+                float lv  = dlP.get(best)
+                float st  = dlS.get(best)
+                color hc  = st >= 8.0 ? #FF4D1F : st >= 4.0 ? #FF8A2A : #FFC24A        // heat: yellow → orange → red
+                bool  res = dlU.get(best) == 1
+                dlBoxes.push(box.new(dlB.get(best), lv + hz, bar_index + 6, lv - hz, border_color = color.new(hc, 30), border_width = 1,
+                     bgcolor = color.new(hc, st >= 8.0 ? 55 : st >= 4.0 ? 65 : 75)))
+                dlLbls.push(label.new(bar_index + 6, lv, "🔥 " + str.tostring(st, "#.0") + "× " + (res ? "▼" : "▲"), style = label.style_label_left, color = color(na),
+                     textcolor = hc, size = size.small, text_font_family = font.family_monospace,
+                     tooltip = "Hot zone · liquidez en reposo aproximada (" + (res ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + str.tostring(st, "#.0") + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
 
 // ─────────────────────────────────────────────────────────────── VISUALS (draw) ──
 var array<line>  dLines  = array.new<line>()

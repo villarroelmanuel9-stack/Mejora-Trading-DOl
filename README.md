@@ -167,10 +167,11 @@ desde cero para TradingView. No se copió código de ATAS: solo la idea.
   - `COMEX:GC1!` (oro), `CME_MINI:NQ1!` (Nasdaq) o `BINANCE:BTCUSDT` (Bitcoin).
   - Los precios se trasladan a tu gráfico restando la diferencia entre futuro y contado.
 
-**Niveles DOM** (líneas celestes `DOM 3.2×`)
+**🔥 Hot zones · Niveles DOM** (cajas de color calor: amarillo → naranja → rojo según la fuerza, con `🔥 3.2× ▲/▼`)
 - TradingView **no da el libro de órdenes**. Se aproxima así: donde hubo una gran operación o una absorción
   (mucho volumen y el precio no pasó) queda un nivel de **liquidez en reposo**.
-  - Vive hasta que el precio lo atraviesa, o 480 velas.
+  - ▲ = demanda / soporte (compradores defendiendo o vendedores absorbidos); ▼ = oferta / resistencia.
+  - Vive hasta que una vela cierra al otro lado por más de media ATR (con 3 velas de gracia), o 480 velas.
   - Los niveles cercanos se suman.
   - Se muestran los 5 más fuertes.
 
