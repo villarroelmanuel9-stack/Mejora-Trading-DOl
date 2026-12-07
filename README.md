@@ -11,6 +11,16 @@ Diseñado para usarse en el **gráfico de 1 minuto**. Los objetivos de liquidez 
 - **Niveles de liquidez**: PDH/PDL, PWH/PWL, ASIA-H/L, LON-H/L, NY-H/L, BSL/SSL y EQH/EQL de 1H y 15m.
 - **Zonas FVG** de 1H y 15m (BFVG alcista, SFVG bajista), con relleno parcial, y el **+ ANCHOR FVG** en el lado opuesto al objetivo.
 - **Señales coherentes con el DOL**: solo hay BUY si el DOL activo está **arriba** y SELL si está **abajo**. El **TP es el DOL** y lo sigue mientras mantenga la dirección. La señal y sus líneas **desaparecen** al tocar el DOL (TP), al tocar el SL o si el DOL se gira en contra. Solo hay una señal abierta a la vez. Alertas: *Signal TP*, *Signal SL hit* y *Signal invalidated*.
+  - **En el modo Sí o sí** el DOL mostrado sigue a 15m, 1H y 4H, así que el giro después de tocarlo siempre apuntaba
+    en contra del DOL y **la señal nunca salía**. Ahora, en ese modo, el TP es la liquidez libre más cercana del lado del
+    giro (en el oro, a 10 USD o más) y la operación no se anula porque el DOL mostrado apunte al otro lado.
+  - **Qué dicen los datos** (4 semanas de 1m, oro / Nasdaq / BTC): el giro tras tocar un DOL dio **+0,37 R por operación**
+    (44 % ganadoras, 36 operaciones, igual en las dos mitades; positivo en BTC y oro, negativo en Nasdaq — muestra chica).
+    En cambio, **entrar hacia el DOL no tuvo ventaja**: que un DOL se toque el 85 % de las veces no hace ganadora una
+    entrada hacia él, porque el precio suele pasar antes por el stop (≈ 0 R por operación).
+  - **Killzones:** el filtro *Signals only inside Killzones* ahora viene **apagado**: con él la señal casi no salía y no
+    mejoró el resultado (+0,20 R en killzone contra +0,37 R a cualquier hora).
+  - El aviso de Telegram de la señal muestra cuánto se gana o se pierde con 0,01 lote hasta el TP y el SL.
 - **Señales BUY / SELL en el DOL** (detalle) (ámbar): cuando el precio alcanza un DOL **arriba** se prepara una **SELL** (barrida de liquidez compradora); si el DOL está **abajo**, una **BUY**. La señal sale cuando una vela cierra de vuelta al otro lado del nivel (rechazo), dentro de las 15 velas siguientes, y queda opcionalmente filtrada por desplazamiento. Marca la entrada, el **SL** (extremo de la barrida más un margen) y el **TP** (siguiente liquidez del lado contrario o 2R), con el RR en la etiqueta. Tiene alertas *BUY at DOL* y *SELL at DOL*.
 - **Filtros de seguridad** (internos, sin dibujar nada nuevo):
   - Killzones: solo hay señales en Londres (2–5), NY AM (8:30–11) y NY PM (13:30–16).
@@ -208,8 +218,10 @@ desde cero para TradingView. No se copió código de ATAS: solo la idea.
 - Como en ATAS, la burbuja **crece con la operación**: cinco tamaños según cuánto supera el umbral (1,3×, 1,8×, 2,6× y 4×).
   Las burbujas medianas o mayores llevan **el volumen escrito** (`1.2K`), en las 40 más recientes.
 - Por vela se dibuja la mayor operación, con el color de su lado, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
-- **En vivo:** la vela que se está formando se revisa en cada tick, y su burbuja aparece apenas su volumen pasa el umbral, sin
-  esperar el cierre. Los umbrales solo aprenden de velas cerradas.
+- **En vivo:** la vela que se está formando se revisa en cada tick. Su volumen se **proyecta a la vela completa** según
+  los segundos que lleva (a los 20 s de una vela de 1m, el volumen se multiplica por 3), así que una vela que viene a ritmo
+  de grande muestra su burbuja de inmediato, sin esperar el cierre. Si el ritmo baja, la burbuja puede desaparecer antes
+  del cierre. Los umbrales solo aprenden de velas cerradas.
   - El volumen de las velas en vivo de los CFD lo arma TradingView con los ticks que recibe, y puede tener otra escala (o
     ser más parejo) que el historial del proveedor. Por eso, **después de 10 velas en vivo, la memoria usa solo velas en
     vivo**. Antes, un umbral aprendido del historial no se alcanzaba en vivo, y las burbujas solo aparecían en velas pasadas.

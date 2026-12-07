@@ -145,7 +145,8 @@ iVwapFilt  = input.bool(false, "   Filter: BUY below VWAP · SELL above", group 
      tooltip = "Off by default. On: a BUY needs the entry at or below the VWAP (discount of the day), a SELL at or above (premium).")
 
 grpSF = "🛡 Safety Filters (no extra drawings)"
-iUseKZ   = input.bool(true, "Signals only inside Killzones", group = grpSF)
+iUseKZ   = input.bool(false, "Signals only inside Killzones", group = grpSF,
+     tooltip = "Apagado por defecto: en 4 semanas de oro, Nasdaq y Bitcoin, la señal de giro dio +0,37 R por operación a cualquier hora (n 36) y +0,20 R solo en killzones (n 13), y con el filtro casi no aparecían señales.")
 iKz1     = input.session("0200-0500", "Killzone London", group = grpSF)
 iKz2     = input.session("0820-1100", "Killzone NY AM (COMEX open)", group = grpSF)
 iKz3     = input.session("1330-1500", "Killzone NY PM", group = grpSF)
@@ -1145,6 +1146,9 @@ if iBtOn or iDlOn
     float thr  = warm ? wv.percentile_nearest_rank(100.0 - iBtTop) : na
     btThr := thr
     btM   := warm ? med : btM
+    // the forming candle (live): its volume so far is projected to the whole bar from the elapsed time, so a candle on
+    // pace to be big shows its bubble right away instead of only in its last seconds (closed candles: projection 1)
+    float pace = barstate.isrealtime and not barstate.isconfirmed and not btIntra ? math.max(0.2, math.min(1.0, nz(float(timenow - time) / (time_close - time), 1.0))) : 1.0
     float pc = btPrevC
     if ne > 0
         for i = 0 to ne - 1
@@ -1155,11 +1159,12 @@ if iBtOn or iDlOn
                 int sd = c > o ? 1 : c < o ? -1 : na(pc) ? 0 : c > pc ? 1 : c < pc ? -1 : 0
                 ivDelta += sd * v
                 ivVol   += v
-                float r = warm ? v / med : 0.0
-                if warm and v >= thr and r >= 1.25 and sd != 0
+                float vp = v / pace
+                float r  = warm ? vp / med : 0.0
+                if warm and vp >= thr and r >= 1.25 and sd != 0
                     btBP.push(btIntra ? c - btBas : hlc3)
                     btBV.push(r)
-                    btBR.push(v / math.max(thr, 1e-9))
+                    btBR.push(vp / math.max(thr, 1e-9))
                     btBQ.push(v)
                     btBD.push(sd)
                     btBuyV  += sd == 1 ? r : 0.0
@@ -2510,6 +2515,21 @@ if primI >= 0
     activeDir := cs.get(primI).dir
     activeLvl := f_edge(cs.get(primI))
 
+// nearest valid liquidity in direction d: the signal's target when the shown DOL cannot point that way. In "Sí o sí" the
+// shown DOL follows 15m · 1H · 4H, so a reversal after reaching it always points against it (the signal never fired).
+// Backtest (4 weeks, 1m, gold / Nasdaq / BTC): reversal after a nearby DOL is reached, TP = nearest liquidity → +0.37 R
+// per trade, 44 % winners (n 36, same in both halves; Nasdaq negative, BTC strongly positive — small sample).
+f_sigTarget(int d) =>
+    int   bi = -1
+    float bd = 1e10
+    if nC > 0
+        for i = 0 to nC - 1
+            Cand c = cs.get(i)
+            if c.dir == d and c.conv > 0 and c.dist >= iMinDist and c.dist * atrRef >= minPx and c.dist < bd
+                bd := c.dist
+                bi := i
+    bi
+
 f_clearTrade() =>
     label.delete(tLbl)
     line.delete(tLe)
@@ -2525,7 +2545,7 @@ if iShowSig and barstate.isconfirmed and inLearn
     if tDir != 0
         bool hitTP = tDir == 1 ? high >= tTP : low <= tTP
         bool hitSL = tDir == 1 ? low <= tSL : high >= tSL
-        bool flip  = doScore and activeDir != 0 and activeDir != tDir
+        bool flip  = not sure and doScore and activeDir != 0 and activeDir != tDir
         if hitTP or hitSL or flip
             // record outcome in R (SL and TP in the same bar counts as a loss)
             float rRes = hitSL ? -1.0 : hitTP ? (tTP - tEntry) * tDir / tRisk : (close - tEntry) * tDir / tRisk
@@ -2547,8 +2567,8 @@ if iShowSig and barstate.isconfirmed and inLearn
             tIf  := na
             tDir := 0
         else
-            // TP follows the active DOL while it keeps the trade direction
-            if activeDir == tDir and not na(activeLvl) and activeLvl != tTP
+            // TP follows the active DOL while it keeps the trade direction ("Sí o sí": the TP stays where it was set)
+            if not sure and activeDir == tDir and not na(activeLvl) and activeLvl != tTP
                 tTP := activeLvl
                 if not na(tLt)
                     tLt.set_y1(tTP)
@@ -2596,19 +2616,21 @@ if iShowSig and barstate.isconfirmed and inLearn
         bool dxyOk  = not iDxyBlock or not drvOk or drvScore * armDir > -0.5
         bool macroOk = not iMacroBlock or not macShock
         bool fixOk  = not iUseFix or not inFix
-        bool dolOk  = activeDir == armDir                       // active DOL agrees with the trade
+        int   tgI   = sure ? f_sigTarget(armDir) : activeDir == armDir ? primI : -1
+        float tgLvl = tgI >= 0 ? f_edge(cs.get(tgI)) : na
+        bool dolOk  = tgI >= 0                                  // a target in the trade direction (the active DOL outside "Sí o sí")
         bool candle = armDir == -1 ? close < armLvl and close < open : close > armLvl and close > open
         float slB   = math.max(iSlBuf * atrRef, 1.2 * nz(swDepth) * atrC)     // at least the usual stop-run depth
         float slP   = armDir == -1 ? armExt + slB : armExt - slB
         float risk  = math.abs(close - slP)
-        float rr    = risk > 0 and not na(activeLvl) ? math.abs(activeLvl - close) / risk : 0.0
+        float rr    = risk > 0 and not na(tgLvl) ? math.abs(tgLvl - close) / risk : 0.0
         bool rrOk   = rr >= iMinRR
-        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and dxyOk and macroOk and fixOk and vwOk and not conflict
+        if candle and modeOk and kzOk and newsOk and pdOk and smtOk and dolOk and rrOk and dxyOk and macroOk and fixOk and vwOk and (sure or not conflict)
             bool sell = armDir == -1
             tDir   := armDir
             tEntry := close
             tSL    := slP
-            tTP    := activeLvl
+            tTP    := tgLvl
             tBar   := bar_index
             tTime  := time
             tDirB  := armDir
@@ -2625,8 +2647,8 @@ if iShowSig and barstate.isconfirmed and inLearn
             evSell := sell and tShown
             evBuy  := not sell and tShown
             string hist = nCfg >= iMinSigSamp ? " · " + f_i(100.0 * gW.get(safety) / nCfg) + "% hist" : ""
-            float  pTP = f_p2b(math.abs(activeLvl - close), risk, armDir)
-            string txt = (sell ? "▼ SELL" : "▲ BUY") + "\n" + armName + " → " + cs.get(primI).name + " · RR " + f_d1(rr) +
+            float  pTP = f_p2b(math.abs(tgLvl - close), risk, armDir)
+            string txt = (sell ? "▼ SELL" : "▲ BUY") + "\n" + armName + " → " + cs.get(tgI).name + " · RR " + f_d1(rr) +
                  " · ★" + str.tostring(safety) + "/5" + hist + "\nTP before SL ≈ " + f_i(pTP) + "%" +
                  (ifvgOk ? " · IFVG ✔" : "") + (na(vwMid) ? "" : (armDir == 1 ? close <= vwMid : close >= vwMid) ? " · VWAP ✔" : " · VWAP ✖")
             if tShown
@@ -3051,7 +3073,7 @@ if iAlSig and (evBuy or evSell)
     alert(f_out((evSell ? "🔻 VENTA " : "🟢 COMPRA ") + syminfo.ticker + " · " + instName,
          "Entrada " + f_px(sigEntry) + " · SL " + f_px(sigSL) + " · TP (DOL) " + f_px(sigTP) + " · RR " + f_d1(rrA) +
          "\nSeguridad ★" + str.tostring(tStars) + "/5" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid)) +
-         (primI >= 0 ? "\nDOL: " + cs.get(primI).name + " " + cs.get(primI).tf + " · PoT AI " + f_i(cs.get(primI).cpot) + "%" : "") +
+         (usdPx > 0 ? "\n💵 Con 0,01 lote: TP +" + str.tostring(math.abs(sigTP - sigEntry) * usdPx, "#.00") + " USD · SL −" + str.tostring(math.abs(sigEntry - sigSL) * usdPx, "#.00") + " USD" : "") +
          "\nRiesgo máx. 1 %. Educativo, no es asesoría.",
          f_lv("en", sigEntry, na, "Entrada") + f_lv("sl", sigSL, na, "SL") + f_lv("tp", sigTP, na, "TP · DOL") + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 // ── MT5 bot: machine-readable JSON (entry · TP follows the DOL · close)
