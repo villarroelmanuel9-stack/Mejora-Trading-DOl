@@ -6,7 +6,6 @@
 //|   · entry   → abre COMPRA / VENTA con SL y TP del indicador       |
 //|   · tp_move → mueve el TP cuando el DOL cambia                    |
 //|   · close   → cierra si el DOL se invalidó (o tocó TP / SL)       |
-//|   · test    → solo lo escribe en el registro                      |
 //| Riesgo: % del balance por operación, máx. operaciones por día,    |
 //| pérdida diaria máxima, spread y desfase de precio. Solo DEMO por  |
 //| defecto. Educativo: no es asesoría financiera.                    |
@@ -178,11 +177,6 @@ void Handle(long seq, long recv, long now, string ev, string side, string tvSym,
             double entry, double sl, double tp, string id, string why)
 {
    PrintFormat("DOL_Bot #%I64d %s %s %s entrada %.5f SL %.5f TP %.5f id %s %s", seq, ev, side, tvSym, entry, sl, tp, id, why);
-   if(ev == "test")
-   {
-      Print("DOL_Bot: ✔ PRUEBA recibida. TradingView → puente → MT5 funciona.");
-      return;
-   }
    if(!TvSymbolOk(tvSym))
    {
       Print("DOL_Bot: ignorada, el ticker ", tvSym, " no está en 'Tickers de TradingView aceptados'.");

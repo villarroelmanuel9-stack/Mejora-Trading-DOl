@@ -70,8 +70,10 @@ iEqTol  = input.float(0.10, "EQH / EQL Tolerance (× engine ATR)", minval = 0.01
 iFvgMin = input.float(0.25, "Min FVG Size (× engine ATR)", minval = 0.0, step = 0.05, group = grpE)
 
 grpQ = "🎯 Quality Gates"
-iDolMode   = input.string("Balanced", "DOL Frequency", options = ["Strict", "Balanced", "More DOLs", "Custom"], group = grpQ,
-     tooltip = "How many DOLs you see. Strict: Score ≥ 80 · PoT ≥ 60 % · 5/9 confirmations (few, most accurate). Balanced (default): 70 · 50 % · 4/9. More DOLs: 60 · 40 % · 3/9. Custom: the three values below. Check the HUD row 'DOL hit' to see how accurate each setting is on your chart.")
+iDolMode   = input.string("Sí o sí", "DOL Frequency", options = ["Sí o sí", "Strict", "Balanced", "More DOLs", "Custom"], group = grpQ,
+     tooltip = "Sí o sí (por defecto): solo DOL cercanos (0,5 a 0,75 × ATR de 15m) con 15m, 1H y 4H a favor y sin conflicto, con plazo de 4 horas. En 4 semanas de oro, Nasdaq y Bitcoin en 1 minuto, al aparecer se tocaron el 86 % (≈3 por día y símbolo). Strict: Score ≥ 80 · PoT ≥ 60 % · 5/9. Balanced: 70 · 50 % · 4/9. More DOLs: 60 · 40 % · 3/9. Custom: los valores de abajo. Más DOL y más lejanos = menos acierto. La fila 'DOL tocados' del panel mide el acierto en tu gráfico.")
+iSureMax   = input.float(0.75, "   Sí o sí: distancia máx. (× ATR 15m)", minval = 0.5, maxval = 3.0, step = 0.25, group = grpQ,
+     tooltip = "Hasta qué distancia se aceptan DOL en el modo 'Sí o sí'. Medido en 4 semanas (al aparecer, tocados en 4 h, con los 3 sesgos a favor): 0,75 → 86 % · 1,0 → 79 % · 1,25 → 72 % · 1,5 → 65 %.")
 iMinConv   = input.int(80, "Custom: Min Score to Show DOL (0-100)", minval = 0, maxval = 100, group = grpQ,
      tooltip = "Score = how many conditions line up (depth, HTF bias, order flow, proximity, clear path). It is NOT a probability of winning.")
 iMinPoT    = input.float(60.0, "Custom: Min Probability (PoT AI) to Show DOL (%)", minval = 0.0, maxval = 95.0, step = 1.0, group = grpQ,
@@ -93,6 +95,9 @@ iUseADR    = input.bool(true, "ADR Reachability Filter", group = grpQ,
 iMaxATR    = input.float(12.0, "Max Distance (× Engine B ATR)", minval = 1.0, step = 0.5, group = grpQ)
 iHorizon   = input.int(120, "PoT Horizon (chart bars)", minval = 10, maxval = 2000, group = grpQ)
 iMergeTol  = input.float(0.25, "Cross-TF Merge Tolerance (× Engine B ATR)", minval = 0.0, step = 0.05, group = grpQ)
+// "Sí o sí": near DOLs with every timeframe in favour, judged over 4 hours (study: 86 % touched when they appear)
+sure = iDolMode == "Sí o sí"
+hzn  = sure ? math.max(iHorizon, 240) : iHorizon
 
 grpS = "🕒 Sessions"
 iTz   = input.string("America/New_York", "Timezone", group = grpS)
@@ -233,8 +238,6 @@ iTgChat   = input.string("", "   Telegram chat_id", group = grpAl,
      tooltip = "Tu número de chat (te lo da @userinfobot). Para un grupo o canal empieza con -100. Antes, escríbele /start a tu bot.")
 iTgBars   = input.int(60, "   Velas en la foto", minval = 20, maxval = 120, group = grpAl,
      tooltip = "Solo con 'Telegram + foto': cuántas velas manda el indicador para que el programa foto_dol.py dibuje el gráfico. Si las fotos no llegan, baja este número.")
-iTgTest   = input.bool(false, "   Enviar un aviso de PRUEBA", group = grpAl,
-     tooltip = "Manda un solo mensaje de prueba al cerrar la próxima vela, para comprobar TradingView → Telegram sin esperar un DOL. Actívalo, crea la alerta, y después apágalo y vuelve a crear la alerta.")
 iAlDol    = input.bool(true, "Avisar: DOL nuevo (con PoT)", group = grpAl)
 iAlMinPot = input.float(0.0, "   … solo si PoT AI ≥ %", minval = 0.0, maxval = 95.0, step = 5.0, group = grpAl,
      tooltip = "0 = todo DOL nuevo que pase los filtros de calidad. Ej.: 60 = solo DOL con PoT AI de 60 % o más.")
@@ -249,8 +252,6 @@ iBotOn   = input.bool(false, "Enviar las señales al bot (JSON por webhook)", gr
      tooltip = "Las señales COMPRA / VENTA, el TP que sigue al DOL y los cierres salen también como JSON en 'Cualquier llamada a alert()'. Ponle a esa alerta la URL webhook de tu puente (carpeta bot-metatrader). El bot de MT5 solo opera con este JSON.")
 iBotKey  = input.string("", "Clave del bot (la misma del puente)", group = grpBot,
      tooltip = "Inventa una clave larga (ej. 24 letras y números). La misma va en el puente. NO uses tu contraseña del bróker ni de TradingView.")
-iBotTest = input.bool(false, "Enviar una señal de PRUEBA (no opera)", group = grpBot,
-     tooltip = "Al crear la alerta envía un mensaje 'test' en la primera vela cerrada en tiempo real: sirve para comprobar que TradingView → puente → MT5 funciona. El bot solo lo escribe en su registro.")
 
 grpC = "🎨 Theme"
 cAcc  = input.color(#F0A830, "Accent (amber)", group = grpC)
@@ -1104,7 +1105,6 @@ var array<float> btLoc  = array.new<float>()                  // last iBtLen clo
 var array<float> btLive = array.new<float>()                  // the same, only candles closed in real time
 var float btM     = na                                        // local median trade volume
 var float btPrevC = na
-var int   btLastT = na                                        // time of the last big trade
 btBP.clear()
 btBV.clear()
 btBD.clear()
@@ -1115,7 +1115,6 @@ float btSellV = 0.0
 float ivDelta = 0.0
 float ivVol   = 0.0
 float btThr   = na
-float btNowR  = 0.0                                           // size of the current candle vs the local median
 if iBtOn or iDlOn
     array<float> eO = array.new<float>()
     array<float> eC = array.new<float>()
@@ -1147,7 +1146,6 @@ if iBtOn or iDlOn
                 ivDelta += sd * v
                 ivVol   += v
                 float r = warm ? v / med : 0.0
-                btNowR := math.max(btNowR, r)
                 if warm and v >= thr and r >= 1.25 and sd != 0
                     btBP.push(btIntra ? c - btBas : hlc3)
                     btBV.push(r)
@@ -1160,7 +1158,6 @@ if iBtOn or iDlOn
     // the windows learn only from closed candles, after the test (a trade never sets its own threshold)
     if ne > 0 and barstate.isconfirmed
         btPrevC := pc
-        btLastT := btBP.size() > 0 ? time : btLastT
         for i = 0 to ne - 1
             float v = nz(eV.get(i))
             if v > 0
@@ -1446,19 +1443,19 @@ if barstate.isconfirmed and not na(chg)
     hVar.set(hNow, na(hv0) ? chg * chg : hv0 + 0.03 * (chg * chg - hv0))
     hMu.set(hNow, hMu.get(hNow) + 0.02 * (chg - hMu.get(hNow)))
 
-// expected price spread over the next iHorizon bars, following the hourly profile
+// expected price spread over the next hzn bars, following the hourly profile
 f_horizonSigma() =>
     int   tms_ = timeframe.in_seconds(timeframe.period) * 1000
-    int   step = math.max(1, int(iHorizon / 8))
+    int   step = math.max(1, int(hzn / 8))
     float base = nz(sigma * sigma)
     float v    = 0.0
-    for m = 0 to iHorizon - 1 by step
+    for m = 0 to hzn - 1 by step
         float hv = hVar.get(hour(time + m * tms_, iTz))
         v += step * (na(hv) ? base : hv)
     math.sqrt(v)
 
 f_pot(float dist, int dir, float sH) =>
-    float s = sH > 0 ? sH : nz(sigma) * math.sqrt(iHorizon)
+    float s = sH > 0 ? sH : nz(sigma) * math.sqrt(hzn)
     if iConsPoT
         s := s * 0.85
     float r = 0.0
@@ -1467,7 +1464,7 @@ f_pot(float dist, int dir, float sH) =>
         if iConsPoT
             m := math.min(0.0, m)        // only adverse drift counts
         float e = math.min(50.0, 2.0 * m * dist / math.max(nz(sigma * sigma), 1e-12))
-        r := f_ncdf((-dist + m * iHorizon) / s) + math.exp(e) * f_ncdf((-dist - m * iHorizon) / s)
+        r := f_ncdf((-dist + m * hzn) / s) + math.exp(e) * f_ncdf((-dist - m * hzn) / s)
     math.min(95.0, 100.0 * math.min(1.0, r))
 
 // Probability that price moves +a (to TP) before −b (to SL). Without drift
@@ -2043,34 +2040,42 @@ if nC > 0
 
 array<int> rankIdx = nC > 0 ? convs.sort_indices(order.descending) : noIdx
 
+// all three timeframes (15m · 1H · 4H structure) in the direction of a target
+f_tf3(int d) =>
+    biasA == d and biasB == d and biasC == d
+
 // DOL frequency preset → base gates
-int   baseConv  = iDolMode == "Strict" ? 80 : iDolMode == "Balanced" ? 70 : iDolMode == "More DOLs" ? 60 : iMinConv
-float baseMinPoT = iDolMode == "Strict" ? 60.0 : iDolMode == "Balanced" ? 50.0 : iDolMode == "More DOLs" ? 40.0 : iMinPoT
-int   baseConfs = iDolMode == "Strict" ? 5 : iDolMode == "Balanced" ? 4 : iDolMode == "More DOLs" ? 3 : iMinConfs
+// ("Sí o sí" keeps these loose: its own gate below — distance and the three timeframes — is what makes it accurate)
+int   baseConv  = sure ? 50 : iDolMode == "Strict" ? 80 : iDolMode == "Balanced" ? 70 : iDolMode == "More DOLs" ? 60 : iMinConv
+float baseMinPoT = sure ? 50.0 : iDolMode == "Strict" ? 60.0 : iDolMode == "Balanced" ? 50.0 : iDolMode == "More DOLs" ? 40.0 : iMinPoT
+int   baseConfs = sure ? 3 : iDolMode == "Strict" ? 5 : iDolMode == "Balanced" ? 4 : iDolMode == "More DOLs" ? 3 : iMinConfs
 // learned Confirmation threshold: the lowest level from (base − 10) to 90 whose measured
 // hit rate reaches the target. If none reaches it, the base stays (it no longer jumps to 90,
 // which used to hide almost every DOL).
 int   effMinConv = baseConv
 int   bStart = math.max(1, f_kB(math.max(60, baseConv - 10)))
 [n70, r70] = f_kRate(bStart)
-if iThrMode == "Auto (learned)" and n70 >= iMinSamples
+if iThrMode == "Auto (learned)" and not sure and n70 >= iMinSamples
     for b = bStart to 7
         [nb, rb] = f_kRate(b)
         if nb >= iMinSamples and rb >= iTargetHit
             effMinConv := 60 + (b - 1) * 5
             break
-[gateN, gateRate] = f_kRate(f_kB(effMinConv))
 
 // why the best target is not a DOL (HUD): the first gate it fails
 f_why(Cand c) =>
-    c.conv < effMinConv ? "score " + f_i(c.conv) + "<" + str.tostring(effMinConv) :
+    sure and not f_tf3(c.dir) ? "TF bias ✖" : sure and c.dist > iSureMax ? "far " + f_d1(c.dist) + "×ATR" :
+         c.conv < effMinConv ? "score " + f_i(c.conv) + "<" + str.tostring(effMinConv) :
          c.cpot < baseMinPoT ? "PoT " + f_i(c.cpot) + "<" + f_i(baseMinPoT) + "%" :
          c.confs < baseConfs ? "✓" + str.tostring(c.confs) + "<" + str.tostring(baseConfs) + "/9" :
          iUseADR and c.adrR < 0.0 ? "beyond ADR" : c.dist < iMinDist ? "too close" : newsNow ? "news" : "—"
 // quality gate (slack > 0 = looser rule used to KEEP an already active DOL)
+// "Sí o sí": a new DOL needs 15m, 1H and 4H in its favour and to be within iSureMax × ATR; once shown it is kept while
+// at least two timeframes still agree (dropping it would not change whether it gets touched, it would only flicker)
 f_gate(Cand c, float slack) =>
     c.conv > 0 and c.conv >= effMinConv - slack and c.cpot >= baseMinPoT - slack and c.confs >= baseConfs - (slack > 0 ? 1 : 0) and
-         (not iUseADR or c.adrR >= (slack > 0 ? -0.1 : 0.0)) and (slack > 0 or c.dist >= iMinDist) and (slack > 0 or not newsNow)
+         (not iUseADR or c.adrR >= (slack > 0 ? -0.1 : 0.0)) and (slack > 0 or c.dist >= iMinDist) and (slack > 0 or not newsNow) and
+         (not sure or (slack > 0 ? (biasA == c.dir ? 1 : 0) + (biasB == c.dir ? 1 : 0) + (biasC == c.dir ? 1 : 0) >= 2 : f_tf3(c.dir) and c.dist <= iSureMax))
 
 var string primKey  = ""
 var float  primLvl  = na
@@ -2114,6 +2119,9 @@ if iConflict and primI >= 0
             bestOpp := c.cpot
             oppI    := i
     conflict := oppI >= 0 and bestOpp >= pc.cpot + iConfMarg
+// "Sí o sí": no DOL while the opposite side is at least as probable
+if sure and conflict
+    primI := -1
 var bool wasConflict = false
 bool evConflict = false
 if barstate.isconfirmed and doScore
@@ -2286,7 +2294,7 @@ if barstate.isconfirmed and inLearn
     if smL.size() > 0
         for i = smL.size() - 1 to 0
             bool hit = smD.get(i) == 1 ? high >= smL.get(i) : low <= smL.get(i)
-            if hit or bar_index - smB.get(i) >= iHorizon
+            if hit or bar_index - smB.get(i) >= hzn
                 int kb = smK.get(i)
                 kN.set(kb, kN.get(kb) + 1)
                 if hit
@@ -2392,6 +2400,27 @@ if barstate.isconfirmed and countOn
             dNew += 1
             acL.push(primLvl)
             acD.push(primDir)
+
+// measured accuracy of the DOLs shown (whole history, each DOL once): touched within hzn bars after it appeared
+var int tkN = 0
+var int tkH = 0
+var array<float> tkL = array.new<float>()
+var array<int>   tkD = array.new<int>()
+var array<int>   tkB = array.new<int>()
+if barstate.isconfirmed
+    if tkL.size() > 0
+        for i = tkL.size() - 1 to 0
+            bool tH = tkD.get(i) == 1 ? high >= tkL.get(i) : low <= tkL.get(i)
+            if tH or bar_index - tkB.get(i) >= hzn
+                tkN += 1
+                tkH += tH ? 1 : 0
+                tkL.remove(i)
+                tkD.remove(i)
+                tkB.remove(i)
+    if evNew and tkL.size() < 50
+        tkL.push(primLvl)
+        tkD.push(primDir)
+        tkB.push(bar_index)
 
 // ──────────────────────────────────── IFVG + SESSION VWAP (LuxAlgo concepts) ─
 // last 1m FVG of each side (own code): a BUY after a sell-side sweep is confirmed
@@ -2661,7 +2690,7 @@ if iBtTxt and barstate.isconfirmed and bbM >= 1.8 and not na(bbP) and bar_index 
 var array<line>  dLines  = array.new<line>()
 var array<label> dLabels = array.new<label>()
 var array<box>   dBoxes  = array.new<box>()
-var table hud = table.new(f_pos(iHudPos), 2, 22, bgcolor = cBg, border_color = #2A251B, border_width = 1, frame_color = #3A3122, frame_width = 1)
+var table hud = table.new(f_pos(iHudPos), 2, 21, bgcolor = cBg, border_color = #2A251B, border_width = 1, frame_color = #3A3122, frame_width = 1)
 
 f_hud(int r, string l, string v, color lc, color vc, color bg) =>
     table.cell(hud, 0, r, l, text_color = lc, text_halign = text.align_left, text_size = hudSize, bgcolor = bg, text_font_family = font.family_monospace)
@@ -2750,7 +2779,7 @@ if drawNow
 
     // ── HUD
     if iShowHud
-        table.clear(hud, 0, 0, 1, 21)
+        table.clear(hud, 0, 0, 1, 20)
         f_hud(0, "DOL ENGINE PRO", instName + " · " + f_tfName(timeframe.period), cAcc, cMute, cBg)
         int   si   = primI >= 0 ? primI : bestI
         bool  live = primI >= 0
@@ -2763,7 +2792,7 @@ if drawNow
             else
                 f_hud(1, "◇ WAITING · " + s.name + " " + s.tf, f_why(s), cMute, cMute, cRow)
             bool aiReady = aiN >= iMinSamples
-            f_hud(2, "PoT AI " + str.tostring(iHorizon) + "b", aiReady ? f_bar(s.cpot) + " " + f_d1(s.cpot) + "%" :
+            f_hud(2, "PoT AI " + str.tostring(hzn) + "b", aiReady ? f_bar(s.cpot) + " " + f_d1(s.cpot) + "%" :
                  "learning · n " + str.tostring(aiN) + " · ~" + f_i(s.cpot) + "%", cMute, aiReady ? vc : cMute, cBg)
             f_hud(3, "Score ≥" + str.tostring(effMinConv) + " ✓" + str.tostring(s.confs) + "/9", f_bar(s.conv) + " " + f_i(s.conv) + "/100", cMute, vc, cBg)
             f_hud(4, "Distance", str.tostring(s.dist, "#.##") + " × " + tfBName + " ATR " + (s.dir == 1 ? "↑" : "↓"), cMute, vc, cBg)
@@ -2815,8 +2844,8 @@ if drawNow
                          f_i(c.conv) + " · " + f_i(c.cpot) + "%", cTxt, c.conv >= effMinConv ? cAcc : cMute, cBg)
                     row += 1
         if iShowStats
-            f_hud(16, "DOL hit ≥" + str.tostring(effMinConv) + (iThrMode == "Fixed" ? "" : " auto"),
-                 gateN > 0 ? f_i(gateRate) + "% · n " + str.tostring(gateN) : "learning…", cMute, gateRate >= iTargetHit ? cAcc : cTxt, cBg)
+            f_hud(16, "DOL tocados ≤" + str.tostring(hzn) + "b" + (sure ? " · sí o sí" : ""),
+                 tkN > 0 ? f_i(100.0 * tkH / tkN) + "% · n " + str.tostring(tkN) : "midiendo…", cMute, tkN > 0 and 100.0 * tkH / tkN >= iTargetHit ? cAcc : cTxt, cBg)
             int   sN = 0
             int   sW = 0
             float sR = 0.0
@@ -2841,11 +2870,6 @@ if drawNow
             float myP   = tpHit or slHit ? 0.0 : f_p2b(math.abs(iMyTP - close), math.abs(close - iMySL), md)
             string mv   = tpHit ? "TP reached" : slHit ? "SL reached" : "TP first " + f_i(myP) + "% · RR " + f_d1(myRR)
             f_hud(20, "My trade " + (md == 1 ? "▲" : "▼"), mv, cTxt, tpHit or myP >= 50 ? cAcc : cBear, cRow)
-        // big-trade engine status: last closed candle vs the live threshold (both × the local median) and the last bubble
-        if iBtOn
-            f_hud(21, "🐋 Big trades" + (barstate.isrealtime ? (btLive.size() < 10 ? " · calibrando " + str.tostring(btLive.size()) + "/10" : " · en vivo") : ""),
-                 "vela " + f_d1(btNowR) + "× / umbral " + (nz(btM) > 0 ? f_d1(nz(btThr) / btM) : "—") + "×" + (na(btLastT) ? "" : " · hace " + f_i((timenow - btLastT) / 60000) + " min"),
-                 cMute, btNowR > 0 and nz(btM) > 0 and btNowR * btM >= nz(btThr, 1e12) ? cAcc : cTxt, cBg)
 
 // ── 🔥 hot zones, drawn after everything else so they are never the first to be garbage-collected
 var array<box>   dlBoxes = array.new<box>()
@@ -3010,8 +3034,7 @@ f_bot(string ev, int side, float en, float sl, float tp, string why) =>
          "\",\"sym\":\"" + syminfo.ticker + "\",\"asset\":\"" + aCode + "\",\"id\":\"" + (na(tTime) ? "0" : str.tostring(int(tTime / 1000))) +
          "\",\"entry\":" + f_num(en) + ",\"sl\":" + f_num(sl) + ",\"tp\":" + f_num(tp) + ",\"why\":\"" + why +
          "\",\"price\":" + f_num(close) + ",\"msg\":\"DOL bot " + ev + " " + (side == 1 ? "COMPRA" : side == -1 ? "VENTA" : "") + " " + syminfo.ticker + "\"}"
-var float botTp     = na
-var bool  botTested = false
+var float botTp = na
 if iBotOn
     if evBuy or evSell
         alert(f_bot("entry", evBuy ? 1 : -1, sigEntry, sigSL, sigTP, ""), alert.freq_once_per_bar_close)
@@ -3022,9 +3045,6 @@ if iBotOn
     if evTP or evSL or evInval
         alert(f_bot("close", tDirB, tEntry, tSL, tTP, evTP ? "tp" : evSL ? "sl" : "invalid"), alert.freq_once_per_bar_close)
         botTp := na
-    if iBotTest and not botTested and barstate.isrealtime and barstate.isconfirmed
-        alert(f_bot("test", 0, close, na, na, ""), alert.freq_once_per_bar_close)
-        botTested := true
 if iAlShock and mShockStart
     alert(f_out("⚡ GOLPE DE TIPOS · " + syminfo.ticker, "2Y " + (mDy5 > 0 ? "+" : "") + f_d1(mDy5) + " pb en ~5 min → " + assetLow + " " +
          (mShockDir == 1 ? "▲" : "▼") + "\nNo perseguir: esperar la barrida.", f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
@@ -3036,7 +3056,3 @@ if iAlZone and evZrTouch and not na(zrP) and math.max(zrP, 100.0 - zrP) >= iAlZM
          "\nPrecio " + f_px(close), f_lv("zr", zrT, zrB, zrName + " toque " + str.tostring(zrTouch)) + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 if iAlHit and evSwept
     alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close), f_lv("hit", sweptLvl, na, "✓ " + sweptName)), alert.freq_once_per_bar_close)
-var bool tgTested = false
-if iTgTest and not tgTested and barstate.isrealtime and barstate.isconfirmed
-    alert(f_out("✅ PRUEBA · " + syminfo.ticker + " · " + instName, "TradingView → Telegram funciona." + (iAlFmt != "Texto" and iTgChat == "" ? "\n⚠ Falta el chat_id." : "") + "\nPrecio " + f_px(close), f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
-    tgTested := true

@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, urlparse
 MAX_BODY = 8192
 BOOT = int(time.time())         # identifica este arranque del puente (el EA lo usa para no repetir señales)
 KEEP = 500                      # señales que se guardan en memoria
-EVENTS = {"entry", "tp_move", "close", "test"}
+EVENTS = {"entry", "tp_move", "close"}
 SIDES = {"buy", "sell", ""}
 
 
@@ -48,7 +48,7 @@ class Queue:
     def add(self, sig):
         with self.lock:
             dedup = (sig["ev"], sig["id"], sig["side"], sig["tp"], sig["why"])
-            if sig["ev"] != "test" and dedup in self.seen:
+            if dedup in self.seen:
                 return None
             self.seen.add(dedup)
             self.seq += 1

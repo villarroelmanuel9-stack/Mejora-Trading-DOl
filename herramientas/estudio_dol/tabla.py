@@ -1,0 +1,41 @@
+"""Tabla principal del estudio: cuando un DOL APARECE (primera vez que pasa el filtro), ¿se toca en 4 h?
+
+Uso:  python tabla.py cands.csv     (cands.csv lo genera:  python estudio.py .)
+"""
+import csv, sys
+from collections import defaultdict
+
+rows = list(csv.DictReader(open(sys.argv[1])))
+for r in rows:
+    r["datr"] = float(r["datr"]); r["aln"] = int(r["aln"]); r["agn"] = int(r["agn"]); r["i"] = int(r["i"])
+days = defaultdict(set)
+syms = sorted({r["sym"] for r in rows})
+mid = {s: sorted(r["i"] for r in rows if r["sym"] == s)[len([r for r in rows if r["sym"] == s]) // 2] for s in syms}
+
+
+def show(label, gate, H="240"):
+    first = {}
+    for r in rows:
+        if r["hit" + H] == "" or not gate(r):
+            continue
+        k = (r["sym"], r["lid"])
+        if k not in first or r["i"] < first[k]["i"]:
+            first[k] = r
+    fq = list(first.values())
+    if not fq:
+        print(f"{label:<52} sin casos"); return
+    by = defaultdict(lambda: [0, 0]); hv = defaultdict(lambda: [0, 0])
+    for r in fq:
+        by[r["sym"]][0] += int(r["hit" + H]); by[r["sym"]][1] += 1
+        hf = 1 if r["i"] < mid[r["sym"]] else 2
+        hv[hf][0] += int(r["hit" + H]); hv[hf][1] += 1
+    tot = sum(int(r["hit" + H]) for r in fq)
+    det = "  ".join(f"{k} {100 * v[0] / v[1]:.0f}% ({v[1]})" for k, v in sorted(by.items()))
+    hal = "  ".join(f"{'1ª' if k == 1 else '2ª'} {100 * v[0] / v[1]:.0f}%" for k, v in sorted(hv.items()))
+    print(f"{label:<52} {100 * tot / len(fq):5.1f} %  n {len(fq):4d}   [{det}]  [{hal}]")
+
+
+A3 = lambda r: r["aln"] == 3
+for dmax in (0.75, 1.0, 1.25, 1.5):
+    show(f"0,5-{dmax} ATR · 15m+1H+4H a favor", lambda r, d=dmax: 0.5 <= r["datr"] < d and A3(r))
+show("0,5-0,75 ATR · sin filtro de sesgo", lambda r: 0.5 <= r["datr"] < 0.75)

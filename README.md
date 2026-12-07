@@ -112,15 +112,46 @@ Por defecto, el DOL aparece solo con **PoT AI ≥ 60%**, **≥ 5 de 8 confirmaci
 
 ### 🎚 Cantidad de DOL (*🎯 Quality Gates → DOL Frequency*)
 
-| Modo | Score mín. | PoT AI mín. | Confirmaciones | Para qué |
-|---|---|---|---|---|
-| Strict | 80 | 60 % | 5/9 | Pocos DOL, los más precisos (era el modo anterior) |
-| **Balanced** (por defecto) | 70 | 50 % | 4/9 | Equilibrio |
-| More DOLs | 60 | 40 % | 3/9 | Más objetivos; mira el % de acierto en el HUD |
-| Custom | tus valores | | | |
+| Modo | Regla | Para qué |
+|---|---|---|
+| **Sí o sí** (por defecto) | DOL a 0,5–0,75 × ATR de 15m, con 15m, 1H y 4H a favor, sin conflicto; plazo 4 h | Que el DOL que aparece se toque: **86 %** medido (ver abajo) |
+| Strict | Score ≥ 80 · PoT AI ≥ 60 % · 5/9 | Pocos DOL, también lejanos |
+| Balanced | 70 · 50 % · 4/9 | Equilibrio (era el modo por defecto) |
+| More DOLs | 60 · 40 % · 3/9 | Más objetivos, menos acierto |
+| Custom | tus valores | |
 
-- **Umbral automático corregido.** Antes, si ningún nivel de score llegaba al acierto objetivo, el umbral saltaba a 90 y casi no aparecían DOL. Ahora se queda en el valor del modo, y solo baja hasta 10 puntos si los datos muestran que con menos ya se acierta.
-- **El HUD dice por qué no hay DOL.** Por ejemplo, `◇ WAITING · EQL 15m · score 66<70`, `PoT 44<50%`, `✓3<4/9`, `beyond ADR`, `too close` o `news`.
+- **La fila `DOL tocados ≤240b` del HUD** mide en tu gráfico qué % de los DOL que aparecieron se tocó dentro del plazo
+  (cada DOL cuenta una vez). Reemplaza a la antigua fila "DOL hit", que medía por Score y no los DOL mostrados.
+- **El HUD dice por qué no hay DOL.** Por ejemplo, `◇ WAITING · EQL 15m · TF bias ✖` (las 3 temporalidades no
+  coinciden), `far 1.4×ATR` (más lejos que el máximo del modo Sí o sí), `score 66<70`, `PoT 44<50%`, `beyond ADR`, `too close` o `news`.
+- **Umbral automático:** en los modos con Score sigue igual; en Sí o sí no se usa, porque su regla ya es la que da el acierto.
+
+#### 🔬 Estudio: ¿qué hace que un DOL se toque "sí o sí"?
+
+No encontré estadísticas confiables publicadas (lo que circula son cifras de vendedores de indicadores), así que se midió
+con datos reales: **4 semanas de velas de 1 minuto** (9 nov – 7 dic 2026) de oro (GC), Nasdaq (NQ) y Bitcoin, ~206.000
+casos nivel × momento. Liquidez: PDH/PDL, máximos y mínimos de Asia, Londres y NY, swings sin barrer de 15m y 1H.
+Se mide si el DOL **se toca dentro de las 4 horas desde que aparece** (cada DOL una vez).
+
+| Cuando aparece el DOL… | Tocados | DOL por día y símbolo |
+|---|---|---|
+| a 0,5–0,75 ATR, **15m + 1H + 4H a favor** | **86 %** (oro 88 · Nasdaq 86 · BTC 85; 1.ª mitad 89, 2.ª 83) | ~3 |
+| a 0,5–1,0 ATR, los 3 a favor | 79 % | ~4 |
+| a 0,5–1,25 ATR, los 3 a favor | 72 % | ~4,4 |
+| a 0,5–1,5 ATR, los 3 a favor | 65 % | ~5 |
+| a 0,5–0,75 ATR, sin filtro de sesgo | 77 % | ~13 |
+| lo que mostraba antes el indicador (PoT ≥ 50 %, 2 h) | ~53 % | ~21 |
+
+Qué se aprendió:
+- **La distancia manda.** El 80 % de los niveles a menos de 0,5 ATR se toca en 2 h; a 1–1,5 ATR, el 42 %.
+- **Las temporalidades a favor suman ~13 puntos** (49,5 % con las 3 a favor contra 36 % con ninguna, a igual distancia).
+- **La probabilidad teórica (PoT) es algo optimista:** cuando dice 80–90 % se tocó el 78 %. Por eso el modo no se basa en el PoT.
+- **No ayudaron:** máximos/mínimos iguales (EQH/EQL: 41,5 % contra 41,4 % de un nivel simple), estar en killzone,
+  ni una barrida previa del lado contrario. El impulso hacia el nivel ayuda algo (74 % con un impulso fuerte), pero no basta
+  para DOL lejanos.
+- **No existe el 100 %.** Con DOL que no estén encima del precio, el techo medido fue ~86 %. Si quieres DOL más lejanos,
+  sube *Sí o sí: distancia máx.* sabiendo cuánto baja el acierto (tabla de arriba). Son 4 semanas de un período concreto:
+  revisa la fila `DOL tocados` en tu gráfico.
 
 ### 🧲 Reacción en zonas: toques + volumen → probabilidad de DOL
 
@@ -442,9 +473,7 @@ salen solo cuando hay dato.
      `https://api.telegram.org/bot<TU_TOKEN>/sendMessage`
      (reemplaza `<TU_TOKEN>` por el token de BotFather, sin los signos `< >`).
    - Crear.
-7. **Prueba:** activa *Enviar un aviso de PRUEBA*, crea la alerta y espera a que cierre la vela: te llega
-   `✅ PRUEBA … TradingView → Telegram funciona`. Luego apaga la prueba y **vuelve a crear la alerta**.
-8. Listo: al cerrar la vela en que aparece un DOL te llega el mensaje.
+7. Listo: al cerrar la vela en que aparece un DOL te llega el mensaje.
 
 **Si no funciona, prueba por partes (en el navegador, con tu token en lugar de `<TU_TOKEN>`):**
 

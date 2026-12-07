@@ -65,13 +65,15 @@ Te muestra una dirección como `https://algo-al-azar.trycloudflare.com`. Tu **UR
 1. En el gráfico de **1 minuto** con DOL Engine Pro, abre la configuración del indicador.
    - Ve a **🤖 Bot MetaTrader 5**.
    - Activa *Enviar las señales al bot* y pon la **misma clave**.
-   - Para la primera prueba, activa también *Enviar una señal de PRUEBA*.
 2. Crea la alerta: *Alerta → Condición: DOL Engine Pro → **Cualquier llamada a la función alert()***.
    - En *Notificaciones*, marca **Webhook URL** y pega `https://…trycloudflare.com/tv`.
-3. Espera a que cierre una vela.
-   - En el puente debe salir `#1 test`.
-   - En MT5 debe salir `✔ PRUEBA recibida. TradingView → puente → MT5 funciona.`
-4. Después de la prueba, apaga *Enviar una señal de PRUEBA* y **vuelve a crear la alerta**. Una alerta guarda la configuración que tenía el indicador cuando la creaste.
+3. Cómo saber que todo está conectado:
+   - **TradingView → puente:** con el primer aviso del indicador (un DOL nuevo, una zona tocada…), el puente escribe
+     `descartado: no es JSON` o similar. Ese aviso no es para el bot, pero confirma que el webhook llega.
+   - **Puente → MT5:** en la pestaña *Expertos* debe salir `conectado al puente`.
+   - **Señal real:** la primera COMPRA o VENTA sale en el puente como `#1 entry …` y el EA la opera en tu cuenta **DEMO**.
+4. Si cambias ajustes del indicador, **vuelve a crear la alerta**. Una alerta guarda la configuración que tenía el
+   indicador cuando la creaste.
 
 ## Reglas de seguridad del EA
 

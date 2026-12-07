@@ -69,12 +69,11 @@ https://algo-al-azar.trycloudflare.com/tg/TU_CLAVE
 1. Ajustes del indicador → **🔔 Alertas**:
    - *Formato de los avisos* = **Telegram + foto**.
    - *Telegram chat_id* = el id de tu canal (`-100…`).
-   - Para probar, activa *Enviar un aviso de PRUEBA*.
 2. **Borra la alerta anterior** y crea una nueva:
    - Condición **DOL Pro** → **Cualquier llamada a la función alert()**.
    - *URL del webhook*: la del paso 3, la que termina en `/tg/TU_CLAVE`, **no** la de `api.telegram.org`.
-3. Al cerrar la vela, la ventana del programa muestra `enviado a -100… + foto` y el aviso aparece en el canal.
-4. Apaga *Enviar un aviso de PRUEBA* y **vuelve a crear la alerta**.
+3. Con el primer aviso (por ejemplo un DOL nuevo), la ventana del programa muestra `enviado a -100… + foto` y el aviso
+   aparece en el canal. Para comprobar la foto sin esperar, usa la foto de ejemplo del paso 2.
 
 ## Qué dibuja cada aviso
 
@@ -84,7 +83,7 @@ https://algo-al-azar.trycloudflare.com/tg/TU_CLAVE
 | 🟢 COMPRA / 🔻 VENTA | Entrada, SL (rojo), TP = DOL (verde) y VWAP |
 | 🧲 Zona tocada | La zona con su número de toque y el VWAP |
 | ✅ DOL alcanzado | El nivel que se tomó |
-| ⚡ Golpe de tipos / prueba | Velas y VWAP |
+| ⚡ Golpe de tipos | Velas y VWAP |
 
 El DOL, su zona, la entrada, el SL y el TP **siempre** entran en la foto. Los demás niveles, si están muy lejos, aparecen en el borde con una flecha ↑ o ↓.
 
