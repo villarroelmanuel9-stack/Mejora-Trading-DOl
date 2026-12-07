@@ -18,7 +18,7 @@
 //  Educational tool — not financial advice.
 // ════════════════════════════════════════════════════════════════════════════
 indicator("DOL Engine Pro · Gold · Nasdaq · Bitcoin", shorttitle = "DOL Pro", overlay = true,
-     max_boxes_count = 100, max_lines_count = 200, max_labels_count = 200, max_bars_back = 500, calc_bars_count = 6000)
+     max_boxes_count = 200, max_lines_count = 300, max_labels_count = 300, max_bars_back = 500, calc_bars_count = 6000)
 
 // ─────────────────────────────────────────────────────────────── INPUTS ─────
 grpDx = "💵 Drivers: DXY · Yields · Risk (per asset)"
@@ -212,6 +212,8 @@ iBtK    = input.float(3.0, "   Sensibilidad (desviaciones sobre la media)", minv
      tooltip = "Más alto = solo las operaciones más grandes. 3 marca ~1 de cada 100 en un mercado normal.")
 iBtLen  = input.int(300, "   Memoria adaptativa (operaciones)", minval = 50, maxval = 3000, group = grpBt)
 iBtShow = input.bool(true, "   Mostrar burbujas", group = grpBt)
+iBtCB   = input.color(color.new(#00E5FF, 0), "   Color burbuja compra", group = grpBt)
+iBtCS   = input.color(color.new(#FF3DF5, 0), "   Color burbuja venta", group = grpBt)
 iDlOn   = input.bool(true, "🔥 Hot zones · Niveles DOM (liquidez en reposo, aprox.)", group = grpBt,
      tooltip = "Idea de 'DOM Levels' de ATAS. TradingView no da el libro de órdenes (DOM), así que se aproxima: donde hubo una gran operación o una absorción (mucho volumen y el precio no pasó) queda un nivel de liquidez en reposo hasta que el precio lo atraviesa. Los niveles entre el precio y el DOL son 'muros' que frenan el camino; la IA (PoT AI) aprende cuánto pesan en tu gráfico.")
 iDlShow = input.bool(true, "   Mostrar hot zones", group = grpBt)
@@ -2690,42 +2692,14 @@ if btBP.size() > 0
             bsM := m
             bsP := btBP.get(i)
 bool btVis = iBtOn and iBtShow
-cBuyB  = color.new(#3FB68B, 25)
-cSellB = color.new(cBear, 25)
-plotshape(btVis and bbM < 4.0 ? bbP : na, "Big trade compra", shape.circle, location.absolute, cBuyB, size = size.tiny, display = display.pane)
-plotshape(btVis and bbM >= 4.0 and bbM < 8.0 ? bbP : na, "Big trade compra 4×", shape.circle, location.absolute, cBuyB, size = size.small, display = display.pane)
-plotshape(btVis and bbM >= 8.0 ? bbP : na, "Big trade compra 8×", shape.circle, location.absolute, cBuyB, size = size.normal, display = display.pane)
-plotshape(btVis and bsM < 4.0 ? bsP : na, "Big trade venta", shape.circle, location.absolute, cSellB, size = size.tiny, display = display.pane)
-plotshape(btVis and bsM >= 4.0 and bsM < 8.0 ? bsP : na, "Big trade venta 4×", shape.circle, location.absolute, cSellB, size = size.small, display = display.pane)
-plotshape(btVis and bsM >= 8.0 ? bsP : na, "Big trade venta 8×", shape.circle, location.absolute, cSellB, size = size.normal, display = display.pane)
-var array<box>   dlBoxes = array.new<box>()
-var array<label> dlLbls  = array.new<label>()
-if iDlOn and iDlShow and drawNow
-    while dlBoxes.size() > 0
-        dlBoxes.pop().delete()
-    while dlLbls.size() > 0
-        dlLbls.pop().delete()
-    int nL = dlP.size()
-    if nL > 0
-        array<bool> used = array.new<bool>(nL, false)
-        float hz = math.max(0.12 * dlAtr, 2.0 * syminfo.mintick)
-        for k = 1 to math.min(iDlMax, nL)
-            int best = -1
-            for j = 0 to nL - 1
-                if not used.get(j) and (best < 0 or dlS.get(j) > dlS.get(best))
-                    best := j
-            if best >= 0
-                used.set(best, true)
-                float lv  = dlP.get(best)
-                float st  = dlS.get(best)
-                color hc  = st >= 8.0 ? #FF4D1F : st >= 4.0 ? #FF8A2A : #FFC24A        // heat: yellow → orange → red
-                bool  res = dlU.get(best) == 1
-                dlBoxes.push(box.new(dlB.get(best), lv + hz, bar_index + 6, lv - hz, border_color = color.new(hc, 30), border_width = 1,
-                     bgcolor = color.new(hc, st >= 8.0 ? 55 : st >= 4.0 ? 65 : 75)))
-                dlLbls.push(label.new(bar_index + 6, lv, "🔥 " + str.tostring(st, "#.0") + "× " + (res ? "▼" : "▲"), style = label.style_label_left, color = color(na),
-                     textcolor = hc, size = size.small, text_font_family = font.family_monospace,
-                     tooltip = "Hot zone · liquidez en reposo aproximada (" + (res ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + str.tostring(st, "#.0") + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
-
+cBuyB  = iBtCB                                                // contrasting colours: never blend into the candles
+cSellB = iBtCS
+plotshape(btVis and bbM < 4.0 ? bbP : na, "Big trade compra", shape.circle, location.absolute, cBuyB, size = size.small, display = display.pane)
+plotshape(btVis and bbM >= 4.0 and bbM < 8.0 ? bbP : na, "Big trade compra 4×", shape.circle, location.absolute, cBuyB, size = size.normal, display = display.pane)
+plotshape(btVis and bbM >= 8.0 ? bbP : na, "Big trade compra 8×", shape.circle, location.absolute, cBuyB, size = size.large, display = display.pane)
+plotshape(btVis and bsM < 4.0 ? bsP : na, "Big trade venta", shape.circle, location.absolute, cSellB, size = size.small, display = display.pane)
+plotshape(btVis and bsM >= 4.0 and bsM < 8.0 ? bsP : na, "Big trade venta 4×", shape.circle, location.absolute, cSellB, size = size.normal, display = display.pane)
+plotshape(btVis and bsM >= 8.0 ? bsP : na, "Big trade venta 8×", shape.circle, location.absolute, cSellB, size = size.large, display = display.pane)
 // ─────────────────────────────────────────────────────────────── VISUALS (draw) ──
 var array<line>  dLines  = array.new<line>()
 var array<label> dLabels = array.new<label>()
@@ -2922,6 +2896,35 @@ imbUp = iShowImb and barstate.isconfirmed and vol > 0 and rvol >= iImbRvol and d
 imbDn = iShowImb and barstate.isconfirmed and vol > 0 and rvol >= iImbRvol and delta / vol <= -0.5
 plotshape(imbUp, "Buy Imbalance", shape.triangleup, location.belowbar, color.new(cAcc, 30), size = size.tiny)
 plotshape(imbDn, "Sell Imbalance", shape.triangledown, location.abovebar, color.new(cBear, 30), size = size.tiny)
+
+// ── 🔥 hot zones, drawn after everything else so they are never the first to be garbage-collected
+var array<box>   dlBoxes = array.new<box>()
+var array<label> dlLbls  = array.new<label>()
+if iDlOn and iDlShow and drawNow
+    while dlBoxes.size() > 0
+        dlBoxes.pop().delete()
+    while dlLbls.size() > 0
+        dlLbls.pop().delete()
+    int nL = dlP.size()
+    if nL > 0
+        array<bool> used = array.new<bool>(nL, false)
+        float hz = math.max(0.35 * dlAtr, 3.0 * syminfo.mintick)
+        for k = 1 to math.min(iDlMax, nL)
+            int best = -1
+            for j = 0 to nL - 1
+                if not used.get(j) and (best < 0 or dlS.get(j) > dlS.get(best))
+                    best := j
+            if best >= 0
+                used.set(best, true)
+                float lv  = dlP.get(best)
+                float st  = dlS.get(best)
+                color hc  = st >= 8.0 ? #FF4D1F : st >= 4.0 ? #FF8A2A : #FFC24A        // heat: yellow → orange → red
+                bool  res = dlU.get(best) == 1
+                dlBoxes.push(box.new(dlB.get(best), lv + hz, bar_index + 12, lv - hz, border_color = color.new(hc, 0), border_width = 2,
+                     bgcolor = color.new(hc, st >= 8.0 ? 40 : st >= 4.0 ? 50 : 60)))
+                dlLbls.push(label.new(bar_index + 12, lv, "🔥 " + str.tostring(st, "#.0") + "× " + (res ? "▼" : "▲"), style = label.style_label_left, color = color(na),
+                     textcolor = hc, size = size.normal, text_font_family = font.family_monospace,
+                     tooltip = "Hot zone · liquidez en reposo aproximada (" + (res ? "oferta / resistencia" : "demanda / soporte") + ") · fuerza " + str.tostring(st, "#.0") + "× · creada hace " + str.tostring(bar_index - dlB.get(best)) + " velas"))
 
 // ─────────────────────────────────────────────────────────────── ALERTS ─────
 alertcondition(evNew,   "DOL ≥ threshold active", "DOL Engine Pro · new high-confirmation DOL on {{ticker}}")
