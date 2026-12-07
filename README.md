@@ -15,7 +15,8 @@ Diseñado para usarse en el **gráfico de 1 minuto**. Los objetivos de liquidez 
     en contra del DOL y **la señal nunca salía**. Ahora, en ese modo, el TP es la liquidez libre más cercana del lado del
     giro (en el oro, a 10 USD o más) y la operación no se anula porque el DOL mostrado apunte al otro lado.
   - **Qué dicen los datos** (4 semanas de 1m, oro / Nasdaq / BTC): el giro tras tocar un DOL dio **+0,37 R por operación**
-    (44 % ganadoras, 36 operaciones, igual en las dos mitades; positivo en BTC y oro, negativo en Nasdaq — muestra chica).
+    (44 % ganadoras, 36 operaciones, igual en las dos mitades; BTC +1,1 R, oro +0,4 R, Nasdaq −0,9 R — muestra chica).
+    Contando solo los DOL *Sí o sí*: 18 operaciones, +0,25 R, y la segunda mitad salió negativa.
     En cambio, **entrar hacia el DOL no tuvo ventaja**: que un DOL se toque el 85 % de las veces no hace ganadora una
     entrada hacia él, porque el precio suele pasar antes por el stop (≈ 0 R por operación).
   - **Killzones:** el filtro *Signals only inside Killzones* ahora viene **apagado**: con él la señal casi no salía y no
@@ -253,8 +254,8 @@ según la fuerza relativa a la zona más fuerte, con la etiqueta `▲ 3.2×  267
   - *Muros DOM entre el precio y el DOL*: frenan el camino.
 - **Zonas (BFVG, OB…):** las grandes operaciones dentro de la zona **cuentan doble** en la mayoría de volumen.
   La etiqueta y el aviso muestran `🐋 2 compra / 0 venta`.
-- **Telegram:** el aviso de DOL nuevo trae los big trades de las últimas 30 velas, la presión y los muros DOM en el camino.
-  Con *Telegram + foto*, los muros salen dibujados.
+- **Telegram:** el aviso de DOL nuevo dice si los big trades van a favor y si hay muros DOM en el camino
+  (o *camino libre*).
 
 ### ⚠ Conflicto de dirección
 Si un objetivo **del lado contrario**, con confirmación ≥ 60 y a más de la distancia mínima, tiene **igual o más PoT AI** que el DOL activo:
@@ -465,29 +466,32 @@ que la creas: si los cambias, vuelve a crearla. También están las alertas fija
 ### 📲 Avisos a Telegram (sin servidor)
 
 TradingView le manda el aviso **directo a la API de Telegram**: no hace falta PC encendida ni programa extra.
+Con el formato **Telegram + foto**, cada aviso llega como **foto del gráfico con el texto debajo**:
 
-Ejemplo de lo que te llega cuando aparece un DOL:
+<img src="ideas/telegram_foto_ejemplo.png" width="420" alt="Ejemplo de aviso de DOL nuevo con foto: velas, DOL, SL y TP del giro, VWAP, y las razones debajo">
 
-```
-🎯 DOL NUEVO ▲ XAUUSD · Oro
-◆ B  BFVG  ⊕2  1H  76.8%  ✓5/9 · Score 78
-Objetivo: BFVG 1H @ 4232.50  (zona 4230.10 – 4232.50) · creado hace 1015 velas
-Precio: 4218.40 · distancia 14.10 (1.6× ATR 15m)
-Sesgo 4H ▲ 1H ▲ 15m ◆ · flujo ✔ · confluencia ✔ · killzone ✔ · ADR ✔ · DXY ✖
-Flujo de órdenes: 61% compra · VWAP 4215.20 (precio sobre)
-Macro: DXY + macro +22 a favor · VIX 15.8 · 2Y -3.1 pb
-Lado opuesto: SSL 15m @ 4201.00 · 31%
-Siguiente: PDH 1D @ 4248.00 · 42%
-🐋 Big trades (30 velas): 4 compra / 1 venta · presión +35 a favor · muros DOM en el camino: 1
-Zona: BFVG 1m toque 2 · vol 63% compra · rebote 71%
-📰 CPI en 45 min
-Educativo, no es asesoría.
-🕒 10:42 Chile · 1m
-```
+(Ejemplo con velas reales de oro; los niveles y los datos del texto son de ejemplo.)
 
-(Los números son de ejemplo.) La primera línea es la misma etiqueta del DOL n.º 1 en el gráfico
-(nota, nombre, ⊕ niveles fusionados, temporalidad, PoT AI y confirmaciones). Las líneas de macro, lado opuesto, siguiente objetivo, zona y noticia
-salen solo cuando hay dato.
+Qué trae el aviso de un DOL nuevo:
+
+| Parte | Qué dice |
+|---|---|
+| Título | `🎯 DOL NUEVO ▼ XAUUSD · GOLD` |
+| `◆` | La misma etiqueta del DOL n.º 1 del gráfico: nota, nombre, temporalidad, ⊕ niveles fusionados, precio, PoT AI y confirmaciones |
+| 📏 | Distancia en precio y en ATR de 15m. En oro, también cuánto es con **0,01 lote** (USD) |
+| ✅ Por qué puede tocarlo | Solo lo que se cumple: cuántas temporalidades van a favor (con las 3, el % de toque que dio el estudio para esa distancia), el % medido en tu gráfico, flujo de órdenes, big trades, DXY / macro, camino sin muros DOM, varios niveles juntos |
+| ⚠ En contra | Conflicto con el lado opuesto, muros DOM en el camino, noticia a menos de 90 min (solo si hay) |
+| 📍 Dónde entrar | El plan que salió mejor en las pruebas, con SL, TP y RR (ver abajo) |
+| 🕒 | Hora de Chile y temporalidad |
+
+**📍 Dónde entrar, según las pruebas** (4 semanas de velas de 1 min en oro, Nasdaq y BTC):
+
+- **Ir hacia el DOL apenas aparece** (a mercado o esperando un retroceso) dio **≈ 0 R**: el DOL se suele tocar,
+  pero en el camino hay retrocesos que saltan el SL. Por eso el aviso no lo recomienda. Si ya estás dentro a favor, el DOL sirve de TP.
+- **Esperar a que toque el DOL y entrar en el giro** (MSS hacia el otro lado), con el SL detrás de la barrida y el TP en la liquidez
+  más cercana del otro lado: **BTC +1,1 R por operación (17 casos), oro +0,4 R (9 casos), Nasdaq −0,9 R (10 casos)**.
+  Son muestras chicas: tómalo como pista, no como garantía. En Nasdaq el aviso dice que no sirvió.
+- La foto dibuja ese plan: **SL giro** (rojo) y **TP giro** (verde), además del **DOL** (naranja) y el **VWAP** (lila, punteado).
 
 **Configuración (una sola vez):**
 
@@ -498,13 +502,21 @@ salen solo cuando hay dato.
    agrega tu bot ahí; el id empieza con `-100`.
 4. **TradingView:** activa la **verificación en dos pasos** (Perfil → Ajustes → Seguridad). Es obligatoria
    para usar webhooks, y los webhooks necesitan un plan de pago (Essential sirve).
-5. **Indicador:** ajustes → **🔔 Alertas** → *Formato de los avisos* = **Telegram** y *Telegram chat_id* = tu número.
-   Deja activados los avisos que quieras recibir (para solo DOL, deja únicamente *DOL nuevo*).
+5. **Indicador:** ajustes → **🔔 Alertas**:
+   - *Formato de los avisos* = **Telegram + foto** (foto + texto) o **Telegram** (solo texto).
+   - *Telegram chat_id* = tu número, o el id del canal (`-100…`).
+   - Deja activados los avisos que quieras recibir (para solo DOL, deja únicamente *DOL nuevo*).
 6. **Crea la alerta** en el gráfico (Alt + A):
    - Condición: **DOL Pro** → **Cualquier llamada a la función alert()**.
-   - Notificaciones → marca **URL del webhook** y escribe:
-     `https://api.telegram.org/bot<TU_TOKEN>/sendMessage`
-     (reemplaza `<TU_TOKEN>` por el token de BotFather, sin los signos `< >`).
+   - Notificaciones → marca **URL del webhook** y escribe la que corresponde a tu formato:
+
+     | Formato | URL del webhook |
+     |---|---|
+     | Telegram + foto | `https://api.telegram.org/bot<TU_TOKEN>/sendPhoto` |
+     | Telegram | `https://api.telegram.org/bot<TU_TOKEN>/sendMessage` |
+
+     Reemplaza `<TU_TOKEN>` por el token de BotFather, sin los signos `< >`. Si el formato y el final de la URL
+     no coinciden, Telegram rechaza el aviso y no llega nada.
    - Crear.
 7. Listo: al cerrar la vela en que aparece un DOL te llega el mensaje.
 
@@ -522,15 +534,32 @@ Si el navegador funciona pero no llega nada desde TradingView: mira el **Registr
 webhook falló, revisa la URL), confirma que la 2FA está activa, que el plan permite webhooks y que creaste la
 alerta **después** de poner el formato Telegram y el chat_id.
 
-**Con foto del gráfico:** el formato **Telegram + foto** agrega a cada aviso una imagen con las velas, el DOL,
-su zona, la entrada, el SL y el TP. Necesita el programa `telegram/foto_dol.py` encendido en tu PC o VPS.
-La guía está en [`telegram/README.md`](telegram/README.md).
+**Sobre la foto:**
+
+- TradingView no puede sacar capturas de pantalla. La foto la dibuja **quickchart.io** (gratis, sin cuenta) con las
+  últimas velas del aviso (*Velas en la foto*, 40 por defecto) y sus niveles; Telegram la baja de ahí y la publica.
+  Es un gráfico del aviso, no una captura: no trae todos los dibujos del indicador.
+- Qué dibuja cada aviso:
+
+  | Aviso | En la foto |
+  |---|---|
+  | 🎯 DOL nuevo | DOL (naranja), su zona, SL y TP del giro, VWAP |
+  | 🟢 COMPRA / 🔻 VENTA | Entrada, SL, TP y VWAP |
+  | 🧲 Zona tocada | La zona y el VWAP |
+  | ✅ DOL alcanzado | El nivel que se tomó |
+  | ⚡ Golpe de tipos | Velas y VWAP |
+
+- **Si con *Telegram* te llegan los avisos y con *Telegram + foto* no llega nada:** revisa que la URL termine en
+  `/sendPhoto`. Después baja *Velas en la foto* a 20–30 y vuelve a crear la alerta: la dirección de la foto se acorta.
+  Si aun así no llega, usa el plan B, el programa [`telegram/foto_dol.py`](telegram/README.md) en tu PC: recibe el
+  aviso, baja la foto y la sube a Telegram él mismo.
 
 **Bueno saber:**
 
 - Una alerta guarda los ajustes que tenía el indicador al crearla. Si cambias algo, **vuelve a crearla**.
 - Una alerta vigila **un símbolo**. Para oro, Nasdaq y Bitcoin crea una en cada gráfico.
-- Con formato *Telegram*, el aviso que ves en la app de TradingView se ve como JSON. Es normal: el texto bonito llega a Telegram.
+- Con los formatos de Telegram, el aviso que ves en la app de TradingView se ve como JSON (con una dirección larga si
+  lleva foto). Es normal: lo bonito llega a Telegram.
 - **Bot MT5 a la vez:** crea **dos alertas** del mismo indicador, una con la URL de Telegram y otra con la del
   puente (`…/tv`). El puente ignora los mensajes de Telegram, y Telegram rechaza en silencio el JSON del bot.
 - Si no llega nada: revisa que le mandaste `/start` al bot, que el chat_id es correcto y el *Registro de alertas*

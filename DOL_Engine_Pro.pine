@@ -238,11 +238,11 @@ iZrDom   = input.float(55.0, "   Volume Majority ≥ %", minval = 50.0, maxval =
 
 grpAl = "🔔 Alertas (qué avisa 'Cualquier llamada a alert()')"
 iAlFmt    = input.string("Texto", "Formato de los avisos", options = ["Texto", "Telegram", "Telegram + foto"], group = grpAl,
-     tooltip = "Texto: mensaje normal (app, correo, pop-up). Telegram: cada aviso sale listo para la API de Telegram; en la alerta marca Webhook URL y pon https://api.telegram.org/bot<TU_TOKEN>/sendMessage — el token va SOLO en esa URL, nunca aquí. Telegram + foto: además manda las velas y los niveles para que el programa telegram/foto_dol.py publique una imagen del gráfico; la Webhook URL es la de tu túnel + /tg/<clave>.")
+     tooltip = "Texto: mensaje normal (app, correo, pop-up). Telegram: solo texto; en la alerta marca Webhook URL y pon https://api.telegram.org/bot<TU_TOKEN>/sendMessage. Telegram + foto: cada aviso llega como FOTO del gráfico (velas, DOL, SL y TP) con el texto debajo, sin PC encendido; Webhook URL https://api.telegram.org/bot<TU_TOKEN>/sendPhoto (termina en sendPhoto). El token va SOLO en esa URL, nunca aquí.")
 iTgChat   = input.string("", "   Telegram chat_id", group = grpAl,
      tooltip = "Tu número de chat (te lo da @userinfobot). Para un grupo o canal empieza con -100. Antes, escríbele /start a tu bot.")
-iTgBars   = input.int(60, "   Velas en la foto", minval = 20, maxval = 120, group = grpAl,
-     tooltip = "Solo con 'Telegram + foto': cuántas velas manda el indicador para que el programa foto_dol.py dibuje el gráfico. Si las fotos no llegan, baja este número.")
+iTgBars   = input.int(40, "   Velas en la foto", minval = 20, maxval = 120, group = grpAl,
+     tooltip = "Solo con 'Telegram + foto': cuántas velas dibuja la foto (la dibuja quickchart.io desde la dirección que arma el indicador). Si las fotos no llegan, baja este número: la dirección se acorta.")
 iAlDol    = input.bool(true, "Avisar: DOL nuevo (con PoT)", group = grpAl)
 iAlMinPot = input.float(0.0, "   … solo si PoT AI ≥ %", minval = 0.0, maxval = 95.0, step = 5.0, group = grpAl,
      tooltip = "0 = todo DOL nuevo que pase los filtros de calidad. Ej.: 60 = solo DOL con PoT AI de 60 % o más.")
@@ -2957,7 +2957,8 @@ alertcondition(evZrTouch, "Zone touched (FVG / OB)", "DOL Engine Pro · price to
 alertcondition(evZrBreak, "Zone broken (FVG / OB)", "DOL Engine Pro · an FVG / OB zone broke on {{ticker}}")
 alertcondition(mShockStart, "Rates shock (2Y)",    "DOL Engine Pro · rates shock in the 2Y yield on {{ticker}}")
 
-// ── alert text: plain, or a Telegram Bot API JSON body (webhook → api.telegram.org/bot<token>/sendMessage)
+// ── alert text: plain · Telegram text (sendMessage) · Telegram + photo (sendPhoto: quickchart.io draws the chart from
+// the address and Telegram downloads it, so no PC is needed)
 f_px(float v) =>
     na(v) ? "—" : str.tostring(v, format.mintick)
 f_esc(string s0) =>
@@ -2966,89 +2967,76 @@ f_esc(string s0) =>
     r := str.replace_all(r, ">", "&gt;")
     r := str.replace_all(r, "\\", "/")
     str.replace_all(r, "\"", "'")
-// "Telegram + foto": the last candles (in ticks from the close) and the levels to draw, for telegram/foto_dol.py
-f_bars(int n0) =>
-    int    n  = math.min(n0, bar_index + 1)
-    float  tk = syminfo.mintick
-    string s1 = ""
-    for i = n - 1 to 0
-        s1 += (i == n - 1 ? "" : ";") + str.tostring(math.round((open[i] - close) / tk)) + "," + str.tostring(math.round((high[i] - close) / tk)) + "," +
-             str.tostring(math.round((low[i] - close) / tk)) + "," + str.tostring(math.round((close[i] - close) / tk))
-    s1
+// one chart annotation (Chart.js v4 annotation plugin): a labelled line, or a box when v2 is given. ASCII text only.
 f_lv(string k, float v, float v2, string nm) =>
-    na(v) ? "" : ";" + k + "|" + str.tostring(v, format.mintick) + "|" + (na(v2) ? "" : str.tostring(v2, format.mintick)) + "|" + str.replace_all(str.replace_all(nm, "|", "/"), ";", ",")
+    string col = k == "sl" ? "#EF5350" : k == "tp" ? "#66BB6A" : k == "zr" or k == "en" ? "#4AA3DF" : k == "vwap" ? "#B388FF" : "#F0A830"
+    na(v) ? "" : k + str.tostring(math.round(v / syminfo.mintick)) + ":{type:'" + (na(v2) ? "line',yMin:" + str.tostring(v, format.mintick) + ",yMax:" +
+         str.tostring(v, format.mintick) + ",borderWidth:" + (k == "dol" ? "3" : "2") + (k == "vwap" ? ",borderDash:[6,4],label:{position:'start'," : ",label:{position:'end',") + "display:true,content:'" +
+         nm + " " + str.tostring(v, format.mintick) + "',backgroundColor:'" + col + "',color:'#000'}" : "box',yMin:" + str.tostring(math.min(v, v2), format.mintick) +
+         ",yMax:" + str.tostring(math.max(v, v2), format.mintick) + ",backgroundColor:'" + col + "33'") + ",borderColor:'" + col + "'},"
+// the photo: the last iTgBars candles + the annotations, as a quickchart.io address
+f_chart(string ann) =>
+    int    n = math.min(iTgBars, bar_index + 1)
+    string d = ""
+    for i = n - 1 to 0
+        d += "{x:" + str.tostring((n - 1 - i) * 60000) + ",o:" + str.tostring(open[i], format.mintick) + ",h:" + str.tostring(high[i], format.mintick) +
+             ",l:" + str.tostring(low[i], format.mintick) + ",c:" + str.tostring(close[i], format.mintick) + "},"
+    string e = "{type:'candlestick',data:{datasets:[{data:[" + d + "],color:{up:'#26A69A',down:'#EF5350',unchanged:'#9E9E9E'},borderColor:{up:'#26A69A',down:'#EF5350',unchanged:'#9E9E9E'}}]}," +
+         "options:{scales:{x:{display:false},y:{position:'right',grid:{color:'#2A2620'},ticks:{color:'#A39B8B'}}},plugins:{legend:{display:false},title:{display:true,color:'#D9D4C7',text:'" +
+         syminfo.ticker + " " + f_tfName(timeframe.period) + " " + str.format_time(time_close, "HH:mm", "America/Santiago") + " Chile'},annotation:{annotations:{" + ann + "}}}}}"
+    e := str.replace_all(e, "%", "%25")
+    e := str.replace_all(e, "{", "%7B")
+    e := str.replace_all(e, "}", "%7D")
+    e := str.replace_all(e, "[", "%5B")
+    e := str.replace_all(e, "]", "%5D")
+    e := str.replace_all(e, "#", "%23")
+    e := str.replace_all(e, " ", "%20")
+    e := str.replace_all(e, "'", "%27")
+    "https://quickchart.io/chart?v=4&w=500&h=330&bkg=%230F0D09&c=" + str.replace_all(e, "+", "%2B")
+// Telegram text is HTML (bold title). A photo caption holds 1024 characters: a very long text is cut before the clock line.
 f_out(string title, string body, string lv) =>
     string clk = str.format_time(time_close, "HH:mm", "America/Santiago") + " Chile · " + f_tfName(timeframe.period)
-    if iAlFmt != "Texto"
-        string t   = "<b>" + f_esc(title) + "</b>\n" + f_esc(body + "\n🕒 " + clk)
-        string img = iAlFmt == "Telegram + foto" ? ",\"dol\":{\"sym\":\"" + syminfo.ticker + "\",\"tf\":\"" + f_tfName(timeframe.period) + "\",\"clk\":\"" + clk +
-             "\",\"tick\":" + str.tostring(syminfo.mintick, "0.##########") + ",\"px\":" + str.tostring(close, format.mintick) +
-             ",\"bars\":\"" + f_bars(iTgBars) + "\",\"lv\":\"" + f_esc(lv) + "\"}" : ""
-        "{\"chat_id\":\"" + str.trim(iTgChat) + "\",\"parse_mode\":\"HTML\",\"disable_web_page_preview\":true,\"text\":\"" + str.replace_all(t, "\n", "\\n") + "\"" + img + "}"
-    else
-        title + "\n" + body + "\n🕒 " + clk
-f_yn(bool b) =>
-    b ? "✔" : "✖"
+    bool   ph  = iAlFmt == "Telegram + foto"
+    string t   = str.replace_all("<b>" + f_esc(title) + "</b>\n" + f_esc((ph ? str.substring(body, 0, math.min(str.length(body), 900)) : body) + "\n🕒 " + clk), "\n", "\\n")
+    string j   = "{\"chat_id\":\"" + str.trim(iTgChat) + "\",\"parse_mode\":\"HTML\","
+    iAlFmt == "Texto" ? title + "\n" + body + "\n🕒 " + clk : ph ? j + "\"photo\":\"" + f_chart(lv) + "\",\"caption\":\"" + t + "\"}" : j + "\"disable_web_page_preview\":true,\"text\":\"" + t + "\"}"
 f_arrow(int b) =>
     b == 1 ? "▲" : b == -1 ? "▼" : "◆"
-// everything known about a DOL, for the "new DOL" notification
+// the plan that tested best (4 weeks, 1m): going TOWARD the DOL had no edge (≈ 0 R at market or on a pullback); the reversal
+// once the DOL is reached did in BTC (+1.1 R/trade, 17) and gold (+0.4 R, 9), not in Nasdaq (−0.9 R, 10). SL beyond the sweep,
+// TP the nearest liquidity on the other side.
+f_plan(Cand p) =>
+    [f_edge(p) + p.dir * math.max(iSlBuf * atrRef, 1.2 * nz(swDepth) * atrC), f_sigTarget(-p.dir)]
+// a new DOL for the notification: what it is, why it can be reached (only what holds), what is against it, where to enter
 f_dolMsg(Cand p) =>
     float edge = f_edge(p)
     float dPts = math.abs(edge - close)
-    int    age  = int((time - p.t) / (timeframe.in_seconds(timeframe.period) * 1000))
-    string b = "◆ " + f_grade(p.conv) + "  " + p.name + (p.merged > 0 ? "  ⊕" + str.tostring(p.merged) : "") + "  " + p.tf + "  " + f_d1(p.cpot) + "%  ✓" + str.tostring(p.confs) + "/9 · Score " + f_i(p.conv) + (conflict ? "  ⚠" : "")
-    b += "\nObjetivo: " + p.name + " " + p.tf + " @ " + f_px(edge) + (p.zone ? "  (zona " + f_px(p.btm) + " – " + f_px(p.top) + ")" : "") + " · creado hace " + str.tostring(age) + " velas"
-    b += "\nPrecio: " + f_px(close) + " · distancia " + str.tostring(dPts, format.mintick) + " (" + f_d1(p.dist) + "× ATR " + tfBName + ")"
-    b += usdPx > 0 ? "\n💵 Con 0,01 lote: ~" + str.tostring(dPts * usdPx, "#.00") + " USD hasta el DOL" + (asset == 0 ? " (" + f_i(dPts * 100) + " puntos de MT5 con 2 decimales)" : "") : ""
-    b += "\nSesgo 4H " + f_arrow(biasC) + " 1H " + f_arrow(biasA) + " 15m " + f_arrow(biasB) + " · flujo " + f_yn(p.dir == 1 ? flowPct >= 55 : flowPct <= 45) +
-         " · confluencia " + f_yn(p.merged > 0 or p.tier >= 3) + " · killzone " + f_yn(inKZ) + " · ADR " + f_yn(p.adrR >= 0) + " · DXY " + f_yn(p.dxyA >= 0.2)
-    b += "\nFlujo de órdenes: " + f_i(flowPct) + "% compra" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid) + (close >= vwMid ? " (precio sobre)" : " (precio bajo)"))
-    b += drvOk ? "\nMacro: " + (dxOk ? "DXY " : "") + (macOk ? "+ macro " : "") + str.tostring(100.0 * drvScore * p.dir, "+#;-#") + " a favor" +
-         (mVxOk ? " · VIX " + f_d1(mVxv) : "") + (mY2Ok ? " · 2Y " + str.tostring(mY2Day, "+#.0;-#.0") + " pb" : "") + (macShock ? " · ⚡ golpe de tipos" : "") : ""
-    if oppI >= 0
-        Cand o = cs.get(oppI)
-        b += "\nLado opuesto: " + o.name + " " + o.tf + " @ " + f_px(f_edge(o)) + " · " + f_i(o.cpot) + "%" + (conflict ? "  ⚠ CONFLICTO" : "")
-    if nC > 0
-        for k = 0 to nC - 1
-            int ri = rankIdx.get(k)
-            Cand q = cs.get(ri)
-            if ri != primI and q.dir == p.dir and q.conv > 0 and math.abs(f_edge(q) - close) > dPts
-                b += "\nSiguiente: " + q.name + " " + q.tf + " @ " + f_px(f_edge(q)) + " · " + f_i(q.cpot) + "%"
-                break
-    if iBtOn or iDlOn
-        [w0, wn] = f_walls(edge, p.dir)
-        b += "\n🐋 Big trades (30 velas): " + str.tostring(btNB) + " compra / " + str.tostring(btNS) + " venta · presión " + str.tostring(100.0 * btPress * p.dir, "+#;-#") + " a favor" +
-             (iDlOn ? " · muros DOM en el camino: " + str.tostring(wn) : "")
-    if zrSide != 0
-        b += "\nZona: " + zrName + " toque " + str.tostring(zrTouch) + " · vol " + f_i(zrDom) + "% compra · rebote " + f_i(zrP) + "%" +
-             (zrBtB + zrBtS > 0 ? " · 🐋 " + str.tostring(zrBtB) + "/" + str.tostring(zrBtS) : "")
-    if iUseCal and not na(evMins) and evMins <= 180 and evMins >= -iNewsPost
-        b += "\n📰 " + evName + (evMins >= 0 ? " en " + f_i(evMins) + " min" : " hace " + f_i(-evMins) + " min")
-    b += "\nEducativo, no es asesoría."
-    b
-
+    int   nal  = (biasA == p.dir ? 1 : 0) + (biasB == p.dir ? 1 : 0) + (biasC == p.dir ? 1 : 0)
+    [w0, wn] = f_walls(edge, p.dir)
+    [sl, ti] = f_plan(p)
+    string b = "◆ " + f_grade(p.conv) + " " + p.name + " " + p.tf + (p.merged > 0 ? " ⊕" + str.tostring(p.merged) : "") + " @ " + f_px(edge) + " · PoT AI " + f_i(p.cpot) + "% · ✓" + str.tostring(p.confs) + "/9"
+    b += "\n📏 " + str.tostring(dPts, format.mintick) + " (" + f_d1(p.dist) + " ATR 15m)" + (usdPx > 0 ? " · 0,01 lote ≈ " + str.tostring(dPts * usdPx, "#.00") + " USD" : "")
+    b += "\n✅ Por qué puede tocarlo:\n· " + str.tostring(nal) + "/3 temporalidades a favor (15m " + f_arrow(biasB) + " 1H " + f_arrow(biasA) + " 4H " + f_arrow(biasC) + ")" +
+         (nal == 3 ? ": en las pruebas se tocó el " + (p.dist < 0.75 ? "93" : p.dist < 1.0 ? "87" : p.dist < 1.5 ? "76" : p.dist < 2.0 ? "69" : "63") + " % en 8 h" : "")
+    b += tkN > 0 ? "\n· Medido en este gráfico: " + f_i(100.0 * tkH / tkN) + " % tocados (n " + str.tostring(tkN) + ")" : ""
+    b += (p.dir == 1 ? flowPct >= 55 : flowPct <= 45) ? "\n· Flujo de órdenes a favor (" + f_i(p.dir == 1 ? flowPct : 100 - flowPct) + " %)" : ""
+    b += btPress * p.dir >= 0.2 ? "\n· Big trades a favor" : ""
+    b += drvOk and drvScore * p.dir >= 0.2 ? "\n· DXY / macro a favor" : ""
+    b += iDlOn and wn == 0 ? "\n· Camino libre (sin muros DOM)" : ""
+    b += p.merged > 0 ? "\n· " + str.tostring(p.merged + 1) + " niveles de liquidez juntos" : ""
+    string con = (conflict ? "\n· El lado opuesto es igual de probable" : "") + (wn > 0 ? "\n· " + str.tostring(wn) + " muro(s) DOM en el camino" : "") +
+         (iUseCal and not na(evMins) and evMins <= 90 and evMins >= -iNewsPost ? "\n· Noticia: " + evName + (evMins >= 0 ? " en " + f_i(evMins) + " min" : " hace " + f_i(-evMins) + " min") : "")
+    b += con != "" ? "\n⚠ En contra:" + con : ""
+    b += "\n📍 Dónde entrar:\n· Hacia el DOL ahora: sin ventaja medida (≈ 0 R en las pruebas). Si ya estás dentro a favor, úsalo de TP."
+    b += "\n· Cuando toque " + f_px(edge) + ": esperar el giro con MSS → " + (p.dir == 1 ? "VENTA" : "COMPRA") + " · SL ~" + f_px(sl) +
+         (ti >= 0 ? " · TP ~" + f_px(f_edge(cs.get(ti))) + " (" + cs.get(ti).name + ") · RR " + f_d1(math.abs(f_edge(cs.get(ti)) - edge) / math.max(math.abs(edge - sl), syminfo.mintick)) : "") +
+         " · pruebas: " + (asset == 1 ? "−0.9 R/op en Nasdaq (10 casos): no sirvió" : asset == 2 ? "+1.1 R/op en BTC (17 casos)" : "+0.4 R/op en oro (9 casos)")
+    b + "\nEducativo · riesgo máx. 1 %"
+// what the photo of a new DOL shows: the DOL (and its zone), and the reversal plan's SL and TP
 f_dolLv(Cand p) =>
-    float  dPts = math.abs(f_edge(p) - close)
-    string l = f_lv("dol", f_edge(p), na, "DOL " + f_grade(p.conv) + " " + p.name + (p.merged > 0 ? " ⊕" + str.tostring(p.merged) : "") + " " + p.tf + " " + f_d1(p.cpot) + "%")
-    l += p.zone ? f_lv("zone", p.top, p.btm, p.name + " " + p.tf) : ""
-    if oppI >= 0
-        Cand o = cs.get(oppI)
-        l += f_lv("opp", f_edge(o), na, o.name + " " + o.tf + " " + f_i(o.cpot) + "%")
-    if nC > 0
-        for k = 0 to nC - 1
-            int ri = rankIdx.get(k)
-            Cand q = cs.get(ri)
-            if ri != primI and q.dir == p.dir and q.conv > 0 and math.abs(f_edge(q) - close) > dPts
-                l += f_lv("nxt", f_edge(q), na, q.name + " " + q.tf + " " + f_i(q.cpot) + "%")
-                break
-    l += zrSide != 0 ? f_lv("zr", zrT, zrB, zrName) : ""
-    l += f_lv("vwap", vwMid, na, "VWAP")
-    if iDlOn and dlP.size() > 0
-        for j = 0 to dlP.size() - 1
-            float lv = dlP.get(j)
-            if (p.dir == 1 and lv > close and lv < f_edge(p)) or (p.dir == -1 and lv < close and lv > f_edge(p))
-                l += f_lv("opp", lv, na, "DOM " + f_d1(dlS.get(j)) + "x")
-    l
+    [sl, ti] = f_plan(p)
+    f_lv("dol", f_edge(p), na, "DOL " + p.name + (p.tf == "SES" ? "" : " " + p.tf)) + (p.zone ? f_lv("zone", p.top, p.btm, "") : "") + f_lv("sl", sl, na, "SL giro") +
+         (ti >= 0 ? f_lv("tp", f_edge(cs.get(ti)), na, "TP giro") : "") + f_lv("vwap", vwMid, na, "VWAP")
 
 // a DOL is announced once per trading day, and never sooner than iAlCool minutes after the previous announcement
 var array<float> alL = array.new<float>()
@@ -3075,7 +3063,7 @@ if iAlSig and (evBuy or evSell)
          "\nSeguridad ★" + str.tostring(tStars) + "/5" + (na(vwMid) ? "" : " · VWAP " + f_px(vwMid)) +
          (usdPx > 0 ? "\n💵 Con 0,01 lote: TP +" + str.tostring(math.abs(sigTP - sigEntry) * usdPx, "#.00") + " USD · SL −" + str.tostring(math.abs(sigEntry - sigSL) * usdPx, "#.00") + " USD" : "") +
          "\nRiesgo máx. 1 %. Educativo, no es asesoría.",
-         f_lv("en", sigEntry, na, "Entrada") + f_lv("sl", sigSL, na, "SL") + f_lv("tp", sigTP, na, "TP · DOL") + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
+         f_lv("en", sigEntry, na, "Entrada") + f_lv("sl", sigSL, na, "SL") + f_lv("tp", sigTP, na, "TP") + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 // ── MT5 bot: machine-readable JSON (entry · TP follows the DOL · close)
 f_num(float v) =>
     na(v) ? "0" : str.tostring(v, format.mintick)
@@ -3106,4 +3094,4 @@ if iAlZone and evZrTouch and not na(zrP) and math.max(zrP, 100.0 - zrP) >= iAlZM
          (zrBtB + zrBtS > 0 ? "\n🐋 Big trades en la zona: " + str.tostring(zrBtB) + " compra / " + str.tostring(zrBtS) + " venta" : "") +
          "\nPrecio " + f_px(close), f_lv("zr", zrT, zrB, zrName + " toque " + str.tostring(zrTouch)) + f_lv("vwap", vwMid, na, "VWAP")), alert.freq_once_per_bar_close)
 if iAlHit and evSwept
-    alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close), f_lv("hit", sweptLvl, na, "✓ " + sweptName)), alert.freq_once_per_bar_close)
+    alert(f_out("✅ DOL ALCANZADO · " + syminfo.ticker, sweptName + " @ " + f_px(sweptLvl) + " · precio " + f_px(close), f_lv("hit", sweptLvl, na, "DOL " + sweptName)), alert.freq_once_per_bar_close)

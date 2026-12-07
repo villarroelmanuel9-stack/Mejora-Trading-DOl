@@ -1,27 +1,25 @@
-# 📸 Avisos a Telegram con foto del gráfico
+# 📸 Plan B para la foto de Telegram
+
+> **Ya no hace falta para tener foto.** Con el formato **Telegram + foto**, TradingView le manda el aviso directo a
+> Telegram (`…/sendPhoto`) y Telegram baja la foto de quickchart.io. La guía está en el
+> [README principal](../README.md#-avisos-a-telegram-sin-servidor).
+>
+> Usa este programa **solo si** con *Telegram* (texto) te llegan los avisos y con *Telegram + foto* no llega nada,
+> aun después de bajar *Velas en la foto* a 20–30.
 
 ```
-TradingView (DOL Pro, formato "Telegram + foto")  ──webhook──▶  túnel HTTPS  ──▶  foto_dol.py (tu PC)  ──▶  Telegram (canal o chat)
+TradingView (DOL Pro, "Telegram + foto")  ──webhook──▶  túnel HTTPS  ──▶  foto_dol.py (tu PC)  ──▶  Telegram (canal o chat)
 ```
 
-TradingView solo manda **texto** por el webhook: no puede mandar imágenes. Por eso, con el formato
-**Telegram + foto**, el indicador agrega a cada aviso:
-
-- las últimas velas (60 por defecto);
-- los niveles a dibujar: DOL, zona del DOL, lado opuesto, siguiente objetivo, zona tocada, entrada, SL, TP y VWAP.
-
-El programa `foto_dol.py` dibuja el gráfico y publica en tu canal **la foto con el mensaje completo**.
-
-- Los precios son los mismos de tu gráfico de TradingView.
-- La foto es un gráfico dibujado por el programa, no una captura de pantalla de TradingView: muestra las velas y los niveles del aviso, no todos los dibujos del indicador.
+El programa recibe el mismo aviso que iría a Telegram, **baja la foto él mismo** desde quickchart.io y la sube a
+Telegram como archivo, con el texto debajo. Así Telegram no tiene que abrir la dirección larga de la foto.
 
 > El programa tiene que estar **encendido** (PC o VPS con el túnel abierto). Si está apagado, los avisos de ese rato no llegan.
-> Si prefieres no tener nada encendido, usa el formato **Telegram** (solo texto, directo a Telegram).
 
 ## Qué necesitas
 
 - Lo que ya tienes funcionando: el **bot de Telegram**, su **token** y el **id del canal** (`-100…`), con el bot como administrador.
-- **Python 3.9 o superior** (al instalarlo, marca *Add Python to PATH*).
+- **Python 3.9 o superior** (al instalarlo, marca *Add Python to PATH*). No necesita librerías extra.
 - **cloudflared** (gratis), para que TradingView llegue a tu PC: <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/>
 
 ## Instalación
@@ -40,15 +38,14 @@ El programa `foto_dol.py` dibuja el gráfico y publica en tu canal **la foto con
 En la carpeta `telegram`, abre una consola (escribe `cmd` en la barra de direcciones del explorador) y ejecuta:
 
 ```
-python -m pip install matplotlib
 python foto_dol.py --demo --chat -1006049702058
 ```
 
-Usa el id de tu canal. Te debe llegar al canal una **foto de ejemplo** con un DOL dibujado. Si llega, el token, el canal y el dibujo funcionan.
+Usa el id de tu canal. Te debe llegar al canal una **foto de ejemplo** con un DOL dibujado. Si llega, el token, el canal y la foto funcionan.
 
 ### 3. Enciende el programa y el túnel (deja las dos ventanas abiertas)
 
-1. Doble clic en **`iniciar_foto.bat`**. Instala matplotlib si falta y muestra `Foto DOL escuchando en http://127.0.0.1:8081`.
+1. Doble clic en **`iniciar_foto.bat`**. Muestra `Foto DOL escuchando en http://127.0.0.1:8081`.
 2. En otra consola:
    ```
    cloudflared tunnel --url http://localhost:8081
@@ -75,20 +72,9 @@ https://algo-al-azar.trycloudflare.com/tg/TU_CLAVE
 3. Con el primer aviso (por ejemplo un DOL nuevo), la ventana del programa muestra `enviado a -100… + foto` y el aviso
    aparece en el canal. Para comprobar la foto sin esperar, usa la foto de ejemplo del paso 2.
 
-## Qué dibuja cada aviso
-
-| Aviso | En la foto |
-|---|---|
-| 🎯 DOL nuevo | DOL (naranja, grueso) con su nota y PoT, zona del DOL, lado opuesto (gris), siguiente objetivo (punteado), zona tocada (azul) y VWAP |
-| 🟢 COMPRA / 🔻 VENTA | Entrada, SL (rojo), TP = DOL (verde) y VWAP |
-| 🧲 Zona tocada | La zona con su número de toque y el VWAP |
-| ✅ DOL alcanzado | El nivel que se tomó |
-| ⚡ Golpe de tipos | Velas y VWAP |
-
-El DOL, su zona, la entrada, el SL y el TP **siempre** entran en la foto. Los demás niveles, si están muy lejos, aparecen en el borde con una flecha ↑ o ↓.
-
 Si el texto cabe en el pie de foto (1.000 caracteres), sale todo en un solo mensaje. Si es más largo, la foto
-sale con el título y el texto completo va justo debajo, como respuesta a la foto.
+sale con el título y el texto completo va justo debajo, como respuesta a la foto. Si la foto no se puede bajar,
+igual se manda el texto.
 
 ## Si algo no funciona
 
@@ -98,9 +84,8 @@ sale con el título y el texto completo va justo debajo, como respuesta a la fot
 | `Crea clave.txt…` | Crea `clave.txt` con 16 letras o números como mínimo |
 | `Telegram rechazó el aviso: chat not found` | El id del canal está mal o el bot no es administrador |
 | `ignorado: no es JSON` | En el indicador, el formato está en *Texto*. Cámbialo a *Telegram + foto* y vuelve a crear la alerta |
-| Llega el texto pero sin foto | Falta matplotlib (`python -m pip install matplotlib`), o el formato está en *Telegram* en vez de *Telegram + foto* |
+| `no se pudo bajar la foto` | Tu PC no llega a quickchart.io (revisa Internet o el antivirus), o la dirección llegó cortada: baja *Velas en la foto* |
 | No llega nada y el programa no muestra nada | Revisa que el túnel esté abierto y que la URL de la alerta termine en `/tg/TU_CLAVE`. Mira el *Registro de alertas* de TradingView |
-| Avisos muy largos que fallan | Baja *Velas en la foto* en el indicador (por ejemplo a 40) y vuelve a crear la alerta |
 
 ## Con el bot de MetaTrader al mismo tiempo
 
@@ -111,8 +96,9 @@ Son programas distintos: el puente MT5 usa el puerto 8080 y este el 8081. Abre *
 
 - **Token:** vive solo en `token_telegram.txt` en tu PC. No va en el indicador, ni en la alerta, ni en el chat.
 - **Clave:** solo se aceptan avisos que llegan a `/tg/TU_CLAVE`; lo demás recibe "no".
+- **Fotos:** solo se bajan de `https://quickchart.io`, y como máximo 5 MB.
 - **Chats permitidos:** si quieres, limita a qué chats o canales puede publicar: `python foto_dol.py --chats -1006049702058`.
 - **Acceso:** el programa escucha solo en `127.0.0.1`; desde Internet solo se llega a través del túnel.
-- **Probar sin enviar:** `python foto_dol.py --seco` guarda las fotos en `fotos_prueba/` en vez de mandarlas.
+- **Probar sin enviar:** `python foto_dol.py --seco` guarda las fotos y los textos en `fotos_prueba/` en vez de mandarlos.
 
 Educativo, no es asesoría financiera.
