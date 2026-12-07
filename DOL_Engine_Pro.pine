@@ -212,7 +212,6 @@ iBtK    = input.float(3.0, "   Sensibilidad (desviaciones sobre la media)", minv
      tooltip = "Más alto = solo las operaciones más grandes. 3 marca ~1 de cada 100 en un mercado normal.")
 iBtLen  = input.int(300, "   Memoria adaptativa (operaciones)", minval = 50, maxval = 3000, group = grpBt)
 iBtShow = input.bool(true, "   Mostrar burbujas", group = grpBt)
-iBtMax  = input.int(12, "   Máx. burbujas en pantalla", minval = 3, maxval = 40, group = grpBt)
 iDlOn   = input.bool(true, "🔥 Hot zones · Niveles DOM (liquidez en reposo, aprox.)", group = grpBt,
      tooltip = "Idea de 'DOM Levels' de ATAS. TradingView no da el libro de órdenes (DOM), así que se aproxima: donde hubo una gran operación o una absorción (mucho volumen y el precio no pasó) queda un nivel de liquidez en reposo hasta que el precio lo atraviesa. Los niveles entre el precio y el DOL son 'muros' que frenan el camino; la IA (PoT AI) aprende cuánto pesan en tu gráfico.")
 iDlShow = input.bool(true, "   Mostrar hot zones", group = grpBt)
@@ -2675,17 +2674,30 @@ f_tip(Cand c) =>
     t
 
 // ── Big Trades bubbles (kept as they appear) and DOM levels (redrawn)
-cBig = #4AA3DF
-var array<label> btLbls = array.new<label>()
-if iBtOn and iBtShow and barstate.isconfirmed and btBP.size() > 0 and bar_index > last_bar_index - 3000
+// bubbles as plot shapes (not labels: they are never garbage-collected and stay on the whole history).
+// Per bar: the largest big buy and the largest big sell, in three sizes (≥ mean·k, ≥ 4×, ≥ 8×).
+float bbP = na
+float bbM = 0.0
+float bsP = na
+float bsM = 0.0
+if btBP.size() > 0
     for i = 0 to btBP.size() - 1
-        float m  = btBV.get(i)
-        bool  up = btBD.get(i) == 1
-        btLbls.push(label.new(bar_index, btBP.get(i), "", style = label.style_circle, color = color.new(up ? #3FB68B : cBear, 30),
-             size = m >= 8.0 ? size.normal : m >= 4.0 ? size.small : size.tiny,
-             tooltip = (up ? "Big trade COMPRA " : "Big trade VENTA ") + str.tostring(m, "#.0") + "× la operación media @ " + str.tostring(btBP.get(i), format.mintick)))
-    while btLbls.size() > iBtMax
-        btLbls.shift().delete()
+        float m = btBV.get(i)
+        if btBD.get(i) == 1 and m > bbM
+            bbM := m
+            bbP := btBP.get(i)
+        else if btBD.get(i) == -1 and m > bsM
+            bsM := m
+            bsP := btBP.get(i)
+bool btVis = iBtOn and iBtShow
+cBuyB  = color.new(#3FB68B, 25)
+cSellB = color.new(cBear, 25)
+plotshape(btVis and bbM < 4.0 ? bbP : na, "Big trade compra", shape.circle, location.absolute, cBuyB, size = size.tiny, display = display.pane)
+plotshape(btVis and bbM >= 4.0 and bbM < 8.0 ? bbP : na, "Big trade compra 4×", shape.circle, location.absolute, cBuyB, size = size.small, display = display.pane)
+plotshape(btVis and bbM >= 8.0 ? bbP : na, "Big trade compra 8×", shape.circle, location.absolute, cBuyB, size = size.normal, display = display.pane)
+plotshape(btVis and bsM < 4.0 ? bsP : na, "Big trade venta", shape.circle, location.absolute, cSellB, size = size.tiny, display = display.pane)
+plotshape(btVis and bsM >= 4.0 and bsM < 8.0 ? bsP : na, "Big trade venta 4×", shape.circle, location.absolute, cSellB, size = size.small, display = display.pane)
+plotshape(btVis and bsM >= 8.0 ? bsP : na, "Big trade venta 8×", shape.circle, location.absolute, cSellB, size = size.normal, display = display.pane)
 var array<box>   dlBoxes = array.new<box>()
 var array<label> dlLbls  = array.new<label>()
 if iDlOn and iDlShow and drawNow

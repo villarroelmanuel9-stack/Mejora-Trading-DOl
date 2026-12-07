@@ -157,7 +157,8 @@ desde cero para TradingView. No se copió código de ATAS: solo la idea.
 **Big Trades adaptativos** (burbujas verdes = compra agresiva, rojas = venta)
 - Cada intrabar, o cada vela si no usas intrabar, cuenta como una "operación". Se marca como grande cuando su volumen
   supera la **media + 3 desviaciones** de las últimas 300 operaciones. El umbral se adapta solo a cada mercado y hora.
-- El tamaño de la burbuja depende de cuántas veces supera a la operación media (4× y 8×).
+- El tamaño de la burbuja depende de cuántas veces supera a la operación media (4× y 8×). Por vela se dibuja la mayor
+  compra y la mayor venta, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
 - **Resolución** (grupo 🐋):
   - *Velas del gráfico* funciona en cualquier plan.
   - *1 min* es para gráficos de 5 minutos o más.
