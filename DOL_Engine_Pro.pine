@@ -213,9 +213,10 @@ iBtSrc  = input.string("1 min", "   Resolución", options = ["1 min", "Velas del
      tooltip = "1 min (por defecto): siempre lee velas de 1 minuto, en vivo. En el gráfico de 1m son las mismas velas; en 5m, 15m o 1H usa las velas de 1m de adentro (cualquier plan). Los segundos (30S…1S) son más finos pero exigen plan Plus o superior: con un plan menor el indicador se detiene con error.")
 iBtSym  = input.symbol("", "   Volumen de (vacío = el del gráfico)", group = grpBt,
      tooltip = "OANDA y otros CFD solo tienen volumen de ticks. Para volumen real usa el futuro: COMEX:GC1! (oro), CME_MINI:NQ1! (Nasdaq), BINANCE:BTCUSDT (Bitcoin). Los precios se trasladan a tu gráfico restando la diferencia futuro–contado. Los futuros CME necesitan su paquete de datos (si no, llegan con retraso).")
-iBtTop  = input.float(8.0, "   Top % de operaciones más grandes", minval = 1.0, maxval = 25.0, step = 1.0, group = grpBt,
-     tooltip = "Grande = está en este top % de las últimas velas de la memoria (40 por defecto) y es al menos 1,25 veces su mediana. 8 = ~4 a 6 burbujas por hora en 1 minuto. En vivo se compara solo contra velas en vivo (tras 10 minutos). Más bajo = solo las enormes; más alto = más marcas.")
-iBtLen  = input.int(40, "   Memoria adaptativa (velas)", minval = 10, maxval = 300, group = grpBt)
+iBtTop  = input.float(10.0, "   Top % de operaciones más grandes", minval = 1.0, maxval = 25.0, step = 1.0, group = grpBt,
+     tooltip = "Grande = está en este top % de las velas de la memoria (las últimas 10 por defecto) y además supera su mediana + 1,5 veces su dispersión típica. Medido en 1 minuto: ~7 burbujas por hora en NAS100 (Capital.com) y ~12 en oro (OANDA), incluida la vela en curso. En vivo se compara solo contra velas en vivo (tras 10 minutos). Más bajo = solo las enormes; más alto = más marcas.")
+iBtLen  = input.int(10, "   Memoria adaptativa (velas)", minval = 10, maxval = 300, group = grpBt,
+     tooltip = "Contra cuántas velas recientes se compara cada vela. 10 (por defecto) sigue el ritmo del momento: el volumen de los CFD cambia de a poco durante la sesión y con una memoria larga las velas recientes casi nunca salían grandes.")
 iBtShow = input.bool(true, "   Mostrar burbujas", group = grpBt)
 iBtCB   = input.color(color.new(#19D3A2, 35), "   Color burbuja compra", group = grpBt)
 iBtCS   = input.color(color.new(#FF4F7B, 35), "   Color burbuja venta", group = grpBt)
@@ -1095,8 +1096,9 @@ if timeframe.change("D")
     dayOpen := open
 
 // ── Big Trades (adaptive). Each 1-minute candle (or intrabar) is one "trade": side from its own move.
-// A trade is big when its volume is in the top iBtTop % of the last iBtLen closed trades and ≥ 1.25× their median: a local
-// window (≈ the last 40 minutes), so the threshold follows the activity of the moment.
+// A trade is big when its volume is in the top iBtTop % of the last iBtLen closed trades (10 = the last 10 minutes) AND above
+// their median + 1.5 × MAD (median absolute deviation). The old fixed "≥ 1.25× the median" over 40 candles almost never
+// happened on even CFD tick volume (NAS100 Capital.com: ~250-360 ticks every minute) and left hours without bubbles.
 // Live: once 10 candles have closed in real time, the window holds ONLY live candles. Realtime CFD volume is built from the
 // ticks TradingView receives and can have another scale (or be flatter) than the provider's history, which is why a
 // threshold learned on history made bubbles appear only on past candles.
@@ -1143,7 +1145,13 @@ if iBtOn or iDlOn
     array<float> wv = barstate.isrealtime and btLive.size() >= 10 ? btLive : btLoc
     float med  = wv.size() >= 10 ? wv.median() : na
     bool  warm = not na(med) and med > 0
-    float thr  = warm ? wv.percentile_nearest_rank(100.0 - iBtTop) : na
+    float mad  = 0.0
+    if warm
+        array<float> dv = array.new<float>()
+        for x in wv
+            dv.push(math.abs(x - med))
+        mad := dv.median()
+    float thr  = warm ? math.max(wv.percentile_nearest_rank(100.0 - iBtTop), med + 1.5 * math.max(mad, 0.02 * med)) : na
     btThr := thr
     btM   := warm ? med : btM
     // the forming candle (live): its volume so far is projected to the whole bar from the elapsed time, so a candle on
@@ -1161,7 +1169,8 @@ if iBtOn or iDlOn
                 ivVol   += v
                 float vp = v / pace
                 float r  = warm ? vp / med : 0.0
-                if warm and vp >= thr and r >= 1.25 and sd != 0
+                // early in a live candle the projection is noisy: it must beat the threshold by more (×1.4 → ×1 at the close)
+                if warm and vp >= thr * (1.5 - 0.5 * pace) and sd != 0
                     btBP.push(btIntra ? c - btBas : hlc3)
                     btBV.push(r)
                     btBR.push(vp / math.max(thr, 1e-9))

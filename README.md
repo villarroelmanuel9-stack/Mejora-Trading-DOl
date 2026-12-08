@@ -212,23 +212,33 @@ desde cero para TradingView. No se copió código de ATAS: solo la idea.
 
 **Big Trades adaptativos** (burbujas translúcidas: verde = compra agresiva, rosa = venta; colores configurables)
 - Cada vela de 1 minuto (o cada intrabar) cuenta como una "operación". Se marca como grande cuando está en el
-  **8 % más grande de las últimas 40 velas** (*Top %* y *Memoria adaptativa*) y es al menos 1,25 veces su mediana.
-  La memoria es corta a propósito: el umbral sigue la actividad del momento, en sesiones movidas y en horas tranquilas.
-- Es un percentil, así que funciona igual con volumen real o con el volumen de ticks de los CFD (OANDA, Capital.com).
-  En una prueba con 5 días de Nasdaq 1 minuto salieron unas 6 burbujas por hora, repartidas en todas las sesiones.
+  **10 % más grande de las últimas 10 velas** (*Top %* y *Memoria adaptativa*) y además supera su **mediana + 1,5 veces
+  su dispersión típica** (MAD). La memoria es corta a propósito: el umbral sigue la actividad del momento.
+- **Por qué cambió (dic. 2026):** antes era el 8 % de las últimas 40 velas y al menos 1,25 veces la mediana. Revisado en
+  TradingView, el volumen de ticks de NAS100 en Capital.com es muy parejo (≈ 250–360 ticks por minuto) y baja de a poco
+  durante la noche: 1,25 veces la mediana casi nunca se daba, y en 240 velas solo salieron 2 burbujas (ninguna en las
+  últimas 220). Con la regla nueva, en esos mismos datos:
+
+  | Gráfico (1 min) | Burbujas por hora | Máximo sin burbuja |
+  |---|---|---|
+  | NAS100 Capital.com | ~7 (antes ~0) | 19 velas (antes 220) |
+  | Oro OANDA | ~12 | 23 velas |
+  | Futuros con volumen real (oro, Nasdaq, BTC) | 10–11 (antes ~6) | ~30 velas (antes ~85) |
+
+- Funciona igual con volumen real o con el volumen de ticks de los CFD (OANDA, Capital.com).
 - Como en ATAS, la burbuja **crece con la operación**: cinco tamaños según cuánto supera el umbral (1,3×, 1,8×, 2,6× y 4×).
   Las burbujas medianas o mayores llevan **el volumen escrito** (`1.2K`), en las 40 más recientes.
 - Por vela se dibuja la mayor operación, con el color de su lado, en todo el historial. Se pueden ocultar con *Mostrar burbujas*.
 - **En vivo:** la vela que se está formando se revisa en cada tick. Su volumen se **proyecta a la vela completa** según
   los segundos que lleva (a los 20 s de una vela de 1m, el volumen se multiplica por 3), así que una vela que viene a ritmo
-  de grande muestra su burbuja de inmediato, sin esperar el cierre. Si el ritmo baja, la burbuja puede desaparecer antes
-  del cierre. Los umbrales solo aprenden de velas cerradas.
+  de grande muestra su burbuja de inmediato, sin esperar el cierre. Al principio de la vela la proyección es más
+  ruidosa, así que pide más (hasta 1,4 veces el umbral en los primeros segundos, bajando a 1 vez al cierre) para que
+  la burbuja no aparezca y desaparezca. Si el ritmo baja, igual puede desaparecer antes del cierre. Los umbrales solo
+  aprenden de velas cerradas.
   - El volumen de las velas en vivo de los CFD lo arma TradingView con los ticks que recibe, y puede tener otra escala (o
     ser más parejo) que el historial del proveedor. Por eso, **después de 10 velas en vivo, la memoria usa solo velas en
     vivo**. Antes, un umbral aprendido del historial no se alcanzaba en vivo, y las burbujas solo aparecían en velas pasadas.
     En una simulación con el volumen en vivo a 0,3× y más parejo, la regla anterior marcó 2 burbujas en 2 horas y la nueva 12.
-  - En el panel (HUD), la fila **🐋 Big trades** muestra el estado: *calibrando n/10* en los primeros minutos, después
-    *en vivo*, con la última vela y el umbral (ambos en veces la mediana) y hace cuánto salió la última burbuja.
 - **Resolución** (grupo 🐋):
   - *1 min* (por defecto): siempre lee velas de 1 minuto. En el gráfico de 1m son las mismas velas; en 5m, 15m o 1H usa
     las velas de 1m de adentro. Funciona en cualquier plan.
