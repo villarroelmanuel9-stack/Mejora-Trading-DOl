@@ -2297,7 +2297,7 @@ if iZrOn and iZrShow and drawNow
     zrBox := na
     if zrSide != 0
         color zc = zrP >= 55.0 ? (zrSide == 1 ? cAcc : cBear) : zrP <= 45.0 ? (zrSide == 1 ? cBear : cAcc) : cMute
-        zrBox := box.new(zrBar, zrT, bar_index + 3, zrB, border_color = color.new(zc, 40), bgcolor = color.new(zc, 92), border_style = line.style_dotted)
+        zrBox := box.new(math.max(zrBar, bar_index - 499), zrT, bar_index + 3, zrB, border_color = color.new(zc, 40), bgcolor = color.new(zc, 92), border_style = line.style_dotted)
         zrLbl := label.new(bar_index + 3, zrSide == 1 ? zrB : zrT, zrTxt, style = zrSide == 1 ? label.style_label_upper_left : label.style_label_lower_left,
              color = color.new(cBg, 10), textcolor = zc, size = size.small, text_font_family = font.family_monospace, textalign = text.align_left)
 plot(zrP, "Zone hold probability %", display = display.data_window, editable = false)
@@ -2666,7 +2666,7 @@ if iShowSig and barstate.isconfirmed and inLearn
                 if iShowIfvg and ifvgOk
                     float zT = sell ? ifBuT : ifBeT
                     float zB = sell ? ifBuB : ifBeB
-                    tIf := box.new(sell ? ifBuX : ifBeX, zT, x2, zB, border_color = color.new(cAcc, 55), bgcolor = color.new(cAcc, 88),
+                    tIf := box.new(math.max(sell ? ifBuX : ifBeX, bar_index - 499), zT, x2, zB, border_color = color.new(cAcc, 55), bgcolor = color.new(cAcc, 88),
                          text = "IFVG", text_size = size.tiny, text_color = color.new(cAcc, 30), text_halign = text.align_right)
             armDir := 0
         else if bar_index - armBar >= iSigBars or (armDir == -1 and close > armExt) or (armDir == 1 and close < armExt)
@@ -2935,7 +2935,9 @@ if iDlOn and iDlShow and drawNow
                 // by strength relative to the strongest zone on screen
                 color hc  = color.from_gradient(st / math.max(sMax, 1e-9), 0.0, 1.0, #FFD25A, #FF2E2E)
                 bool  res = dlU.get(best) == 1
-                int   x0  = dlB.get(best)
+                // a bar_index x-coordinate is converted to time[offset]; live, `time` only keeps max_bars_back (500) bars
+                // (runtime error RE10143), so a zone older than that starts drawing 499 bars back
+                int   x0  = math.max(dlB.get(best), bar_index - 499)
                 int   x1  = bar_index + 12
                 dlBoxes.push(box.new(x0, lv + hz, x1, lv - hz, border_color = color(na), bgcolor = color.new(hc, 86)))
                 dlBoxes.push(box.new(x0, lv + hz * 0.55, x1, lv - hz * 0.55, border_color = color(na), bgcolor = color.new(hc, 72)))

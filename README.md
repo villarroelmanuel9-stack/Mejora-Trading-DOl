@@ -245,6 +245,8 @@ según la fuerza relativa a la zona más fuerte, con la etiqueta `▲ 3.2×  267
   (mucho volumen y el precio no pasó) queda un nivel de **liquidez en reposo**.
   - ▲ = demanda / soporte (compradores defendiendo o vendedores absorbidos); ▼ = oferta / resistencia.
   - Vive hasta que una vela cierra al otro lado por más de 0,75 ATR (con 3 velas de gracia), o 720 velas.
+    Si tiene más de 499 velas, se dibuja desde 499 velas atrás: en vivo, TradingView no deja dibujar más atrás con este
+    indicador (error RE10143, *at #main()*).
   - Los niveles cercanos se suman.
   - Se muestran los 8 más fuertes.
 
