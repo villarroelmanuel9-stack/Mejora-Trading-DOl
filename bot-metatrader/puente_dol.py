@@ -103,7 +103,8 @@ def make_handler(q, key, quiet):
         server_version = "PuenteDOL/1.0"
 
         def log_message(self, fmt, *args):
-            if not quiet:
+            # the EA asks every second and its address carries the key: those lines are not printed
+            if not quiet and not (args and "/signals" in str(args[0])):
                 super().log_message(fmt, *args)
 
         def reply(self, code, text, ctype="text/plain; charset=utf-8"):
